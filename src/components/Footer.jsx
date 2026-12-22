@@ -22,11 +22,13 @@ export default function Footer({ onNavigate }) {
           <div
             style={{
               backgroundColor: '#FAF6F0',
-              padding: '2.25rem 2.5rem',
+              padding: '2rem 1.5rem',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: '1rem'
+              flexWrap: 'wrap',
+              gap: '1rem',
+              minWidth: 0
             }}
           >
             <div>
@@ -56,10 +58,11 @@ export default function Footer({ onNavigate }) {
           <div
             style={{
               backgroundColor: '#FFC700',
-              padding: '2.25rem 2.5rem',
+              padding: '2rem 1.5rem',
               display: 'flex',
               flexDirection: 'column',
-              justifyContent: 'center'
+              justifyContent: 'center',
+              minWidth: 0
             }}
           >
             <div
@@ -165,11 +168,12 @@ export default function Footer({ onNavigate }) {
           <div
             style={{
               backgroundColor: '#FAF6F0',
-              padding: '2.25rem 2.5rem',
+              padding: '2rem 1.5rem',
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
-              position: 'relative'
+              position: 'relative',
+              minWidth: 0
             }}
           >
             <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>

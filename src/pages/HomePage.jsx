@@ -1,12 +1,31 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import MascotIcon from '../components/MascotIcon';
 import WireframePlaceholder from '../components/WireframePlaceholder';
 import BrandMarquee from '../components/BrandMarquee';
 import VerticalServicePicker from '../components/VerticalServicePicker';
 import ArrowIcon from '../components/ArrowIcon';
 import TestimonialFlipBook from '../components/TestimonialFlipBook';
+import HeroClawMachine from '../components/HeroClawMachine';
 
-export default function HomePage({ onNavigate }) {
+export default function HomePage({ onNavigate, clawState, onEarnScrollQuest }) {
+  const scrollMilestoneRef = useRef(null);
+
+  useEffect(() => {
+    const el = scrollMilestoneRef.current;
+    if (!el || !onEarnScrollQuest || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          onEarnScrollQuest();
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.25 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [onEarnScrollQuest]);
   // 1. "What we do?" interactive services accordion (Before click = title only, After click = short desc)
   const [activeService, setActiveService] = useState('writing');
   const servicesList = [
@@ -72,43 +91,8 @@ export default function HomePage({ onNavigate }) {
       <section style={{ padding: '0 0 2.5rem 0', textAlign: 'center' }}>
         <div className="container-custom">
           {/* Soft-Pink Rounded Hero Box (connects seamlessly with top Navbar pill as in Page 1) */}
-          <div
-            style={{
-              marginTop: '-58px',
-              backgroundColor: '#FCE8E8',
-              padding: '5.25rem 2rem 3.25rem 2rem',
-              borderRadius: '28px'
-            }}
-          >
-            <h1
-              style={{
-                fontSize: 'clamp(3.2rem, 6vw, 4.5rem)',
-                fontWeight: 500,
-                letterSpacing: '-0.02em',
-                lineHeight: 1.05,
-                color: '#4A2511',
-                marginBottom: '0.75rem'
-              }}
-            >
-              Hello!
-            </h1>
-
-            <div style={{ margin: '0.5rem 0 1rem 0' }}>
-              <MascotIcon type="hero" size={190} />
-            </div>
-
-            <div
-              style={{
-                fontSize: 'clamp(1.85rem, 3.6vw, 2.45rem)',
-                fontWeight: 800,
-                lineHeight: 1.15,
-                color: '#4A2511',
-                fontFamily: 'var(--font-heading)'
-              }}
-            >
-              We Are<br />
-              Buah Pikiran
-            </div>
+          <div className="hero-claw-box">
+            <HeroClawMachine onNavigate={onNavigate} clawState={clawState} />
           </div>
 
           {/* Intro Paragraph OUTSIDE and BELOW the Hero Pink Box */}
@@ -268,7 +252,7 @@ export default function HomePage({ onNavigate }) {
       <BrandMarquee />
 
       {/* SECTION 5: WHAT THEY SAY ABOUT BUAH PIKIRAN (FLIP BOOK ANIMATION) */}
-      <section style={{ padding: '3rem 0' }}>
+      <section id="home-testimonials" ref={scrollMilestoneRef} style={{ padding: '3rem 0' }}>
         <div className="container-custom">
           <div
             style={{

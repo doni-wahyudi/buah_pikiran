@@ -82,6 +82,7 @@ export default function VerticalServicePicker({ selectedService, onSelectService
 
   return (
     <div
+      className="service-picker-box"
       style={{
         display: 'grid',
         gridTemplateColumns: '1fr auto 1fr',
@@ -91,12 +92,12 @@ export default function VerticalServicePicker({ selectedService, onSelectService
         backgroundColor: '#FCE8E8',
         borderRadius: '28px',
         position: 'relative',
-        height: `${CONTAINER_HEIGHT}px`,
+        minHeight: `${CONTAINER_HEIGHT}px`,
         overflow: 'hidden'
       }}
     >
       {/* Left: "I need" */}
-      <div style={{ justifySelf: 'start' }}>
+      <div className="service-picker-left" style={{ justifySelf: 'start' }}>
         <h3
           style={{
             fontSize: 'clamp(1.85rem, 3.5vw, 2.65rem)',
@@ -118,8 +119,10 @@ export default function VerticalServicePicker({ selectedService, onSelectService
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         title="Scroll or click to pick a service"
+        className="service-picker-drum"
         style={{
           width: '300px',
+          maxWidth: '100%',
           height: `${CONTAINER_HEIGHT}px`,
           position: 'relative',
           overflow: 'hidden',
@@ -182,7 +185,7 @@ export default function VerticalServicePicker({ selectedService, onSelectService
       </div>
 
       {/* Right: "Next" + Yellow Circle Arrow Button */}
-      <div style={{ justifySelf: 'end' }}>
+      <div className="service-picker-right" style={{ justifySelf: 'end' }}>
         <button
           type="button"
           onClick={onNext}
