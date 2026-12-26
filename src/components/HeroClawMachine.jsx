@@ -1,151 +1,203 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import ArrowIcon from './ArrowIcon';
 import {
   DOLL_COUNT,
   INITIAL_COINS,
-  COIN_QUESTS
+  COIN_QUESTS,
+  WORLD_BOUNDS,
+  isInsideChuteZone
 } from '../utils/clawQuests';
+import { renderClawMachine3D } from '../utils/claw3DRenderer';
 
-const MIN_X = 12;
-const MAX_X = 90;
-const CHUTE_X = 12;
-const START_X = 14;
-const REST_Y = 13;
-const TURN_SECONDS = 6;
-const NUDGE_STEP = 1.6; // Fine micro-step for a quick tap or single arrow press
-const MAX_MOVE_SPEED = 42; // Controlled horizontal cruise speed (% per sec)
-const MOVE_ACCEL = 380; // Snappy initial response
-const BRAKE_DECEL = 520; // Crisp mechanical brake so trolley stops without sliding too far
-const RAD_TO_DEG = 180 / Math.PI;
+const START_X = WORLD_BOUNDS.chuteX;
+const START_Z = WORLD_BOUNDS.chuteZ;
+const REST_Y = 1.24;
+const TURN_SECONDS = 30;
+
+const NUDGE_STEP = 0.068; // Crisp micro-step on quick tap or single arrow press
+const MAX_MOVE_SPEED = 1.24; // Controlled 3D gantry cruise speed (world units / sec)
+const MOVE_ACCEL = 11.0; // Snappy acceleration
+const BRAKE_DECEL = 16.5; // Firm mechanical rail brake so trolley stops cleanly without sliding too far
 const MAX_CABLE_RAD = (38 * Math.PI) / 180;
 const MAX_HEAD_RAD = (26 * Math.PI) / 180;
+const DEFAULT_PITCH = 0.19;
+const MIN_PITCH = 0.05;
+const MAX_PITCH = 0.56;
+const MAX_YAW = 1.32; // +/- 76deg smooth drag-orbit around the 3D cabinet
+const SIDE_VIEW_YAW = 0.54; // ~31deg 3D camera peek to inspect Z depth alignment
+const SIDE_VIEW_PITCH = 0.24;
 
-function PrizeMascotArt({ id, size = 58 }) {
+function PrizeBadgeArt({ id, size = 46 }) {
+  const uid = `bp-badge-${id}`;
   if (id === 'knight') {
     return (
       <svg width={size} height={size * 1.08} viewBox="0 0 120 130" fill="none" aria-hidden="true">
-        <path d="M58 26 C56 14, 42 15, 45 26 Z" fill="#84CC16" />
-        <path d="M58 26 C63 13, 78 14, 74 26 Z" fill="#A3E635" />
-        <path d="M96 8 L104 12 L90 48 L82 44 Z" fill="#E2E8F0" stroke="#4A2511" strokeWidth="2" />
-        <rect x="78" y="42" width="18" height="4" rx="2" fill="#FFC700" transform="rotate(24 78 42)" />
+        <defs>
+          <radialGradient id={`${uid}-body`} cx="35%" cy="30%" r="72%">
+            <stop offset="0%" stopColor="#FFD0D9" />
+            <stop offset="45%" stopColor="#FF758F" />
+            <stop offset="100%" stopColor="#C93351" />
+          </radialGradient>
+          <linearGradient id={`${uid}-metal`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="50%" stopColor="#CBD5E1" />
+            <stop offset="100%" stopColor="#64748B" />
+          </linearGradient>
+          <linearGradient id={`${uid}-leaf`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#D9F99D" />
+            <stop offset="100%" stopColor="#65A30D" />
+          </linearGradient>
+        </defs>
+        <path d="M96 8 L106 13 L91 50 L81 45 Z" fill={`url(#${uid}-metal)`} stroke="#5C2A1A" strokeWidth="2" />
+        <rect x="75" y="42" width="22" height="6" rx="3" fill="#FFC700" stroke="#5C2A1A" strokeWidth="1.6" transform="rotate(24 75 42)" />
+        <path d="M58 27 C55 13, 39 14, 43 27 Z" fill="#84CC16" stroke="#5C2A1A" strokeWidth="1.6" />
+        <path d="M58 27 C64 12, 80 14, 75 27 Z" fill={`url(#${uid}-leaf)`} stroke="#5C2A1A" strokeWidth="1.6" />
         <path
-          d="M60 28 C34 24 18 44 20 69 C22 94 44 108 60 102 C76 108 98 94 100 69 C102 44 86 24 60 28 Z"
-          fill="#FF6B81"
-          stroke="#4A2511"
-          strokeWidth="2.5"
+          d="M60 28 C33 24 17 44 19 70 C21 96 44 110 60 103 C76 110 99 96 101 70 C103 44 87 24 60 28 Z"
+          fill={`url(#${uid}-body)`}
+          stroke="#5C2A1A"
+          strokeWidth="2.4"
         />
-        <ellipse cx="49" cy="60" rx="6.5" ry="8.5" fill="#FFFFFF" />
-        <ellipse cx="71" cy="60" rx="6.5" ry="8.5" fill="#FFFFFF" />
-        <circle cx="50" cy="61" r="3.8" fill="#4A2511" />
-        <circle cx="72" cy="61" r="3.8" fill="#4A2511" />
-        <circle cx="51.5" cy="58.5" r="1.4" fill="#FFFFFF" />
-        <circle cx="73.5" cy="58.5" r="1.4" fill="#FFFFFF" />
-        <path d="M54 72 Q60 79 66 72 Z" fill="#991B1B" />
-        <path d="M26 86 Q60 95 94 84" stroke="#4A2511" strokeWidth="5" strokeLinecap="round" />
-        <rect x="55" y="84" width="10" height="8" rx="2" fill="#FFC700" />
-        <path
-          d="M20 72 L46 72 C47 93 38 108 33 114 C28 108 19 93 20 72 Z"
-          fill="#CBD5E1"
-          stroke="#4A2511"
-          strokeWidth="2.5"
-        />
-        <line x1="33" y1="74" x2="33" y2="111" stroke="#64748B" strokeWidth="2" />
-        <rect x="46" y="102" width="8" height="17" rx="3" fill="#FFFFFF" stroke="#4A2511" strokeWidth="1.6" />
-        <rect x="46" y="108" width="8" height="3.5" fill="#E11D48" />
-        <rect x="66" y="102" width="8" height="17" rx="3" fill="#FFFFFF" stroke="#4A2511" strokeWidth="1.6" />
-        <rect x="66" y="108" width="8" height="3.5" fill="#E11D48" />
+        <ellipse cx="42" cy="46" rx="11" ry="6" fill="rgba(255,255,255,0.42)" transform="rotate(-28 42 46)" />
+        <ellipse cx="48" cy="61" rx="7" ry="9" fill="#FFFFFF" />
+        <ellipse cx="72" cy="61" rx="7" ry="9" fill="#FFFFFF" />
+        <circle cx="49" cy="62" r="4.5" fill="#4A2511" />
+        <circle cx="73" cy="62" r="4.5" fill="#4A2511" />
+        <circle cx="50.8" cy="59.5" r="1.8" fill="#FFFFFF" />
+        <circle cx="74.8" cy="59.5" r="1.8" fill="#FFFFFF" />
+        <ellipse cx="35" cy="71" rx="6" ry="3.5" fill="rgba(255,59,92,0.42)" />
+        <ellipse cx="85" cy="71" rx="6" ry="3.5" fill="rgba(255,59,92,0.42)" />
+        <path d="M53 73 Q60 81 67 73 Z" fill="#991B1B" />
+        <path d="M26 84 Q60 95 94 82" stroke="#5C2A1A" strokeWidth="6" strokeLinecap="round" />
+        <rect x="52" y="81" width="16" height="12" rx="3" fill="#FFC700" stroke="#5C2A1A" strokeWidth="1.8" />
+        <path d="M18 70 L48 70 C49 94 39 111 33 118 C27 111 17 94 18 70 Z" fill={`url(#${uid}-metal)`} stroke="#5C2A1A" strokeWidth="2.2" />
+        <path d="M33 74 L33 112" stroke="rgba(255,255,255,0.75)" strokeWidth="2" />
       </svg>
     );
   }
-
   if (id === 'researcher') {
     return (
       <svg width={size} height={size * 1.08} viewBox="0 0 120 130" fill="none" aria-hidden="true">
-        <path d="M60 26 C57 14, 44 15, 47 26 Z" fill="#84CC16" />
-        <path d="M60 26 C64 14, 78 15, 74 26 Z" fill="#A3E635" />
+        <defs>
+          <radialGradient id={`${uid}-body`} cx="35%" cy="30%" r="72%">
+            <stop offset="0%" stopColor="#FFD0D9" />
+            <stop offset="45%" stopColor="#FF758F" />
+            <stop offset="100%" stopColor="#C93351" />
+          </radialGradient>
+          <linearGradient id={`${uid}-lens`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="45%" stopColor="#E0F2FE" />
+            <stop offset="100%" stopColor="#93C5FD" />
+          </linearGradient>
+        </defs>
+        <path d="M60 26 C57 13, 42 14, 46 26 Z" fill="#84CC16" stroke="#5C2A1A" strokeWidth="1.6" />
+        <path d="M60 26 C64 13, 79 14, 75 26 Z" fill="#A3E635" stroke="#5C2A1A" strokeWidth="1.6" />
         <path
-          d="M60 28 C34 24 18 44 20 69 C22 94 44 108 60 102 C76 108 98 94 100 69 C102 44 86 24 60 28 Z"
-          fill="#FF6B81"
-          stroke="#4A2511"
-          strokeWidth="2.5"
+          d="M60 28 C33 24 17 44 19 70 C21 96 44 110 60 103 C76 110 99 96 101 70 C103 44 87 24 60 28 Z"
+          fill={`url(#${uid}-body)`}
+          stroke="#5C2A1A"
+          strokeWidth="2.4"
         />
-        <circle cx="48" cy="54" r="11" fill="#E0F2FE" stroke="#4A2511" strokeWidth="2.8" />
-        <circle cx="72" cy="54" r="11" fill="#E0F2FE" stroke="#4A2511" strokeWidth="2.8" />
-        <line x1="59" y1="54" x2="61" y2="54" stroke="#4A2511" strokeWidth="2.8" />
-        <circle cx="48" cy="54" r="3.5" fill="#4A2511" />
-        <circle cx="72" cy="54" r="3.5" fill="#4A2511" />
-        <path d="M55 72 Q60 77 65 72" stroke="#4A2511" strokeWidth="2.5" strokeLinecap="round" />
-        <rect x="66" y="76" width="28" height="22" rx="4" fill="#78350F" stroke="#4A2511" strokeWidth="2" />
-        <rect x="77" y="83" width="6" height="4" rx="1" fill="#FFC700" />
-        <rect x="46" y="102" width="8" height="17" rx="3" fill="#FFFFFF" stroke="#4A2511" strokeWidth="1.6" />
-        <rect x="46" y="108" width="8" height="3.5" fill="#E11D48" />
-        <rect x="66" y="102" width="8" height="17" rx="3" fill="#FFFFFF" stroke="#4A2511" strokeWidth="1.6" />
-        <rect x="66" y="108" width="8" height="3.5" fill="#E11D48" />
+        <ellipse cx="42" cy="45" rx="11" ry="6" fill="rgba(255,255,255,0.38)" transform="rotate(-28 42 45)" />
+        <circle cx="46" cy="56" r="12" fill={`url(#${uid}-lens)`} stroke="#B45309" strokeWidth="3" />
+        <circle cx="74" cy="56" r="12" fill={`url(#${uid}-lens)`} stroke="#B45309" strokeWidth="3" />
+        <line x1="58" y1="56" x2="62" y2="56" stroke="#B45309" strokeWidth="3" />
+        <circle cx="46" cy="56" r="4" fill="#4A2511" />
+        <circle cx="74" cy="56" r="4" fill="#4A2511" />
+        <circle cx="43" cy="52" r="2.2" fill="rgba(255,255,255,0.85)" />
+        <circle cx="71" cy="52" r="2.2" fill="rgba(255,255,255,0.85)" />
+        <path d="M53 74 Q60 80 67 74" stroke="#5C2A1A" strokeWidth="2.4" strokeLinecap="round" />
+        <rect x="65" y="76" width="32" height="24" rx="5" fill="#92400E" stroke="#5C2A1A" strokeWidth="2.2" />
+        <rect x="76" y="84" width="10" height="6" rx="2" fill="#FFC700" stroke="#5C2A1A" strokeWidth="1.4" />
       </svg>
     );
   }
-
   if (id === 'orange') {
     return (
       <svg width={size} height={size * 1.08} viewBox="0 0 120 130" fill="none" aria-hidden="true">
-        <path d="M60 28 C64 14, 80 15, 76 29 C69 29, 64 28, 60 28 Z" fill="#65A30D" stroke="#4A2511" strokeWidth="2" />
-        <circle cx="60" cy="68" r="38" fill="#FF6A3D" stroke="#4A2511" strokeWidth="2.5" />
-        <ellipse cx="48" cy="64" rx="6.5" ry="8.5" fill="#FFFFFF" stroke="#4A2511" strokeWidth="2" />
-        <ellipse cx="70" cy="64" rx="6.5" ry="8.5" fill="#FFFFFF" stroke="#4A2511" strokeWidth="2" />
-        <circle cx="49" cy="64" r="3.5" fill="#4A2511" />
-        <circle cx="71" cy="64" r="3.5" fill="#4A2511" />
-        <path d="M53 78 Q60 85 67 78" stroke="#4A2511" strokeWidth="2.6" strokeLinecap="round" />
-        <rect x="47" y="105" width="7" height="14" rx="3" fill="#FFFFFF" stroke="#4A2511" strokeWidth="1.6" />
-        <rect x="66" y="105" width="7" height="14" rx="3" fill="#FFFFFF" stroke="#4A2511" strokeWidth="1.6" />
+        <defs>
+          <radialGradient id={`${uid}-citrus`} cx="34%" cy="30%" r="72%">
+            <stop offset="0%" stopColor="#FFD8B8" />
+            <stop offset="42%" stopColor="#FF7A45" />
+            <stop offset="100%" stopColor="#C2410C" />
+          </radialGradient>
+        </defs>
+        <path d="M60 28 C64 13, 82 14, 77 29 C70 29, 64 28, 60 28 Z" fill="#84CC16" stroke="#5C2A1A" strokeWidth="2" />
+        <circle cx="60" cy="68" r="39" fill={`url(#${uid}-citrus)`} stroke="#5C2A1A" strokeWidth="2.4" />
+        <ellipse cx="44" cy="49" rx="11" ry="6" fill="rgba(255,255,255,0.44)" transform="rotate(-32 44 49)" />
+        <ellipse cx="48" cy="64" rx="6.5" ry="8.5" fill="#FFFFFF" />
+        <ellipse cx="72" cy="64" rx="6.5" ry="8.5" fill="#FFFFFF" />
+        <circle cx="49" cy="65" r="4.2" fill="#4A2511" />
+        <circle cx="73" cy="65" r="4.2" fill="#4A2511" />
+        <circle cx="50.5" cy="62.5" r="1.7" fill="#FFFFFF" />
+        <circle cx="74.5" cy="62.5" r="1.7" fill="#FFFFFF" />
+        <path d="M52 78 Q60 85 68 78" stroke="#5C2A1A" strokeWidth="2.5" strokeLinecap="round" />
       </svg>
     );
   }
-
   if (id === 'banana') {
     return (
       <svg width={size} height={size * 1.08} viewBox="0 0 120 130" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id={`${uid}-b1`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#FEF9C3" />
+            <stop offset="55%" stopColor="#FACC15" />
+            <stop offset="100%" stopColor="#CA8A04" />
+          </linearGradient>
+          <linearGradient id={`${uid}-b2`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#FEF08A" />
+            <stop offset="55%" stopColor="#FFC700" />
+            <stop offset="100%" stopColor="#B45309" />
+          </linearGradient>
+        </defs>
         <path
-          d="M78 24 C89 50 70 86 26 94 C18 94 14 84 24 78 C55 69 70 46 66 28 Z"
-          fill="#FFC700"
-          stroke="#4A2511"
-          strokeWidth="2.5"
+          d="M78 22 C89 50 70 86 25 94 C17 94 13 84 23 78 C55 69 70 46 66 26 Z"
+          fill={`url(#${uid}-b1)`}
+          stroke="#5C2A1A"
+          strokeWidth="2.4"
         />
         <path
-          d="M88 32 C102 60 81 100 34 108 C24 108 20 97 30 91 C64 81 80 54 76 34 Z"
-          fill="#FBBF24"
-          stroke="#4A2511"
-          strokeWidth="2.5"
+          d="M89 30 C103 60 81 101 33 109 C23 109 19 98 29 92 C64 81 80 54 76 32 Z"
+          fill={`url(#${uid}-b2)`}
+          stroke="#5C2A1A"
+          strokeWidth="2.4"
         />
-        <circle cx="56" cy="82" r="6" fill="#FFFFFF" stroke="#4A2511" strokeWidth="1.8" />
-        <circle cx="70" cy="78" r="6" fill="#FFFFFF" stroke="#4A2511" strokeWidth="1.8" />
-        <circle cx="56" cy="82" r="2.8" fill="#4A2511" />
-        <circle cx="70" cy="78" r="2.8" fill="#4A2511" />
-        <path d="M60 92 Q65 96 70 91" stroke="#4A2511" strokeWidth="2.2" strokeLinecap="round" />
+        <path d="M78 46 Q74 75 44 92" stroke="rgba(255,255,255,0.6)" strokeWidth="3.5" strokeLinecap="round" />
+        <circle cx="56" cy="79" r="6" fill="#FFFFFF" stroke="#5C2A1A" strokeWidth="1.6" />
+        <circle cx="71" cy="76" r="6" fill="#FFFFFF" stroke="#5C2A1A" strokeWidth="1.6" />
+        <circle cx="56.8" cy="79.5" r="3" fill="#4A2511" />
+        <circle cx="71.8" cy="76.5" r="3" fill="#4A2511" />
+        <circle cx="57.8" cy="78" r="1.2" fill="#FFFFFF" />
+        <circle cx="72.8" cy="75" r="1.2" fill="#FFFFFF" />
       </svg>
     );
   }
-
   return (
     <svg width={size} height={size * 1.08} viewBox="0 0 120 130" fill="none" aria-hidden="true">
-      <path d="M60 28 C57 16, 44 17, 47 28 Z" fill="#84CC16" />
-      <path d="M60 28 C64 16, 78 17, 74 28 Z" fill="#A3E635" />
+      <defs>
+        <radialGradient id={`${uid}-buddy`} cx="35%" cy="30%" r="72%">
+          <stop offset="0%" stopColor="#FFD0D9" />
+          <stop offset="45%" stopColor="#FF758F" />
+          <stop offset="100%" stopColor="#C93351" />
+        </radialGradient>
+      </defs>
+      <path d="M60 28 C57 15, 42 16, 46 28 Z" fill="#84CC16" stroke="#5C2A1A" strokeWidth="1.6" />
+      <path d="M60 28 C64 15, 79 16, 75 28 Z" fill="#A3E635" stroke="#5C2A1A" strokeWidth="1.6" />
       <path
-        d="M60 30 C35 26 20 46 22 70 C24 94 45 107 60 101 C75 107 96 94 98 70 C100 46 85 26 60 30 Z"
-        fill="#FF6B81"
-        stroke="#4A2511"
-        strokeWidth="2.5"
+        d="M60 30 C34 26 19 46 21 71 C23 96 45 109 60 102 C75 109 97 96 99 71 C101 46 86 26 60 30 Z"
+        fill={`url(#${uid}-buddy)`}
+        stroke="#5C2A1A"
+        strokeWidth="2.4"
       />
-      <ellipse cx="49" cy="63" rx="6.5" ry="8" fill="#FFFFFF" />
-      <ellipse cx="71" cy="63" rx="6.5" ry="8" fill="#FFFFFF" />
-      <circle cx="50" cy="64" r="3.5" fill="#4A2511" />
-      <circle cx="72" cy="64" r="3.5" fill="#4A2511" />
-      <ellipse cx="38" cy="73" rx="4.5" ry="2.8" fill="#FF3B5C" opacity="0.55" />
-      <ellipse cx="82" cy="73" rx="4.5" ry="2.8" fill="#FF3B5C" opacity="0.55" />
-      <path d="M54 73 Q60 80 66 73 Z" fill="#991B1B" />
-      <rect x="46" y="101" width="8" height="17" rx="3" fill="#FFFFFF" stroke="#4A2511" strokeWidth="1.6" />
-      <rect x="46" y="107" width="8" height="3.5" fill="#E11D48" />
-      <rect x="66" y="101" width="8" height="17" rx="3" fill="#FFFFFF" stroke="#4A2511" strokeWidth="1.6" />
-      <rect x="66" y="107" width="8" height="3.5" fill="#E11D48" />
+      <ellipse cx="43" cy="48" rx="11" ry="6" fill="rgba(255,255,255,0.42)" transform="rotate(-28 43 48)" />
+      <ellipse cx="48" cy="64" rx="6.8" ry="8.8" fill="#FFFFFF" />
+      <ellipse cx="72" cy="64" rx="6.8" ry="8.8" fill="#FFFFFF" />
+      <circle cx="49" cy="65" r="4.3" fill="#4A2511" />
+      <circle cx="73" cy="65" r="4.3" fill="#4A2511" />
+      <circle cx="50.6" cy="62.5" r="1.7" fill="#FFFFFF" />
+      <circle cx="74.6" cy="62.5" r="1.7" fill="#FFFFFF" />
+      <ellipse cx="36" cy="74" rx="6.5" ry="3.8" fill="rgba(255,59,92,0.48)" />
+      <ellipse cx="84" cy="74" rx="6.5" ry="3.8" fill="rgba(255,59,92,0.48)" />
+      <path d="M52 76 Q60 85 68 76 Z" fill="#991B1B" />
     </svg>
   );
 }
@@ -166,61 +218,88 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
   const [turnTimeLeft, setTurnTimeLeft] = useState(null);
   const [lastCaught, setLastCaught] = useState(null);
   const [showEarnPanel, setShowEarnPanel] = useState(false);
+  const [isRotatedView, setIsRotatedView] = useState(false);
+  const [isDraggingCam, setIsDraggingCam] = useState(false);
+  const [isDraggingJoy, setIsDraggingJoy] = useState(false);
+  const [hoverControl, setHoverControl] = useState(null);
+  const [phaseState, setPhaseState] = useState('idle');
+  const [hasSlipped, setHasSlipped] = useState(false);
   const [statusMessage, setStatusMessage] = useState(
-    'Arrow keys (← →) to aim, ↓ or Space to drop. 3 coins, 6s per drop.'
+    'Grab the 3D joystick (or arrow keys) to aim, press the 3D DROP button (or Space), or drag the glass to rotate.'
   );
 
-  const [renderState, setRenderState] = useState({
-    clawX: START_X,
-    clawY: REST_Y,
-    clawTilt: 0,
-    headTilt: 0,
-    clawOpen: 28,
-    phase: 'idle',
-    grabbedId: null,
-    gripShaky: false,
-    releaseDropY: REST_Y,
-    slippedPrize: null
-  });
-
   const shellRef = useRef(null);
+  const stageRef = useRef(null);
+  const canvasRef = useRef(null);
+  const backdropImgRef = useRef(null);
+  const hitTargetsRef = useRef({});
+  const hoverControlRef = useRef(null);
+  const isRotatedViewRef = useRef(false);
+  const canvasSizeRef = useRef({ width: 720, height: 460 });
   const rafRef = useRef(null);
   const lastTimeRef = useRef(0);
+
   const prizesRef = useRef(prizes);
   const caughtIdsRef = useRef(caughtIds);
   const coinsRef = useRef(coins);
-  const moveDirRef = useRef(0);
-  const pressedKeysRef = useRef(new Set());
-  const pointerActiveDirRef = useRef(0);
-  const moveStartRef = useRef({ time: 0, x: START_X, dir: 0 });
-  const nudgeTargetXRef = useRef(null);
-  const reducedMotionRef = useRef(false);
   const showEarnPanelRef = useRef(false);
   const lastCaughtRef = useRef(null);
+  const reducedMotionRef = useRef(false);
 
+  // Dual-axis (X + Z) input tracking + 3D joystick & camera orbit pointer tracking
+  const moveDirRef = useRef({ x: 0, z: 0 });
+  const pressedKeysRef = useRef(new Set());
+  const pointerDirRef = useRef({ x: 0, z: 0 });
+  const moveStartRef = useRef({ time: 0, x: START_X, z: START_Z, dx: 0, dz: 0 });
+  const nudgeTargetRef = useRef(null); // { x, z } | null
+  const dragCamRef = useRef({ active: false, pointerId: null, lastX: 0, lastY: 0, lastTime: 0 });
+  const dragJoyRef = useRef({ active: false, pointerId: null, originX: 0, originY: 0 });
+
+  // Complete 3D physical simulation state
   const simRef = useRef({
     clawX: START_X,
-    velX: 0,
+    clawZ: START_Z,
     clawY: REST_Y,
-    dropTargetY: 64,
+    velX: 0,
+    velZ: 0,
+    dropTargetY: 0.34,
     dropSwingTilt: 0,
-    // Compound pendulum state (radians): hanging cable + loose-jointed pincer head
-    cableAngle: 0,
-    cableAngVel: 0,
-    headAngle: 0,
-    headAngVel: 0,
+    // 3D compound spherical pendulum (cable + loose pincer head in X and Z)
+    cableAngleX: 0,
+    cableAngVelX: 0,
+    cableAngleZ: 0,
+    cableAngVelZ: 0,
+    headAngleX: 0,
+    headAngVelX: 0,
+    headAngleZ: 0,
+    headAngVelZ: 0,
     clawOpen: 28,
-    phase: 'idle',
+    phase: 'idle', // 'idle' | 'dropping' | 'closing' | 'lifting' | 'returning' | 'releasing'
     phaseTimer: 0,
     grabbedId: null,
     gripShaky: false,
     willSlip: false,
     slipStage: null,
     slipThreshold: 0,
-    releaseDropY: REST_Y,
+    releaseX: START_X,
+    releaseY: REST_Y,
+    releaseZ: START_Z,
     releaseVelY: 0,
-    slipped: null,
-    turnTimer: null
+    slipped: null, // { id, artId, x, y, z, velY, rot, targetX, targetZ, targetY }
+    turnTimer: null,
+    camYaw: 0,
+    targetCamYaw: 0,
+    camVelYaw: 0,
+    camPitch: DEFAULT_PITCH,
+    targetCamPitch: DEFAULT_PITCH,
+    camVelPitch: 0,
+    // Live 3D console control states (tilting joystick + spring-loaded 3D arcade buttons)
+    joyX: 0,
+    joyZ: 0,
+    dropBtnPress: 0,
+    viewBtnPress: 0,
+    shuffleBtnPress: 0,
+    dollSquash: {} // { [id]: { squash, vel, rock, rockVel } } for tactile heavy landing/bump physics
   });
 
   useEffect(() => {
@@ -244,6 +323,10 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
   }, [lastCaught]);
 
   useEffect(() => {
+    isRotatedViewRef.current = isRotatedView;
+  }, [isRotatedView]);
+
+  useEffect(() => {
     if (typeof window !== 'undefined' && window.matchMedia) {
       const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
       reducedMotionRef.current = mq.matches;
@@ -254,6 +337,110 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
       return () => mq.removeEventListener?.('change', onChange);
     }
   }, []);
+
+  const drawFrame = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const { width, height } = canvasSizeRef.current;
+    if (width <= 0 || height <= 0) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetW = Math.round(width * dpr);
+    const targetH = Math.round(height * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    const s = simRef.current;
+    const grabbedPrize = prizesRef.current.find((p) => p.id === s.grabbedId) || null;
+    const isBusyNow = s.phase !== 'idle';
+    const allCaughtNow = caughtIdsRef.current.length >= DOLL_COUNT;
+    const controlsDisabledNow = isBusyNow || allCaughtNow || coinsRef.current <= 0;
+
+    hitTargetsRef.current =
+      renderClawMachine3D(ctx, width, height, {
+        backdropImage: backdropImgRef.current,
+        camYaw: s.camYaw,
+        camPitch: s.camPitch,
+        clawX: s.clawX,
+        clawY: s.clawY,
+        clawZ: s.clawZ,
+        cableAngleX: s.cableAngleX,
+        cableAngleZ: s.cableAngleZ,
+        headAngleX: s.headAngleX,
+        headAngleZ: s.headAngleZ,
+        clawOpen: s.clawOpen,
+        phase: s.phase,
+        grabbedId: s.grabbedId,
+        grabbedPrize,
+        gripShaky: s.gripShaky,
+        releaseX: s.releaseX,
+        releaseY: s.releaseY,
+        releaseZ: s.releaseZ,
+        slippedPrize: s.slipped,
+        dollSquash: s.dollSquash,
+        joyX: s.joyX,
+        joyZ: s.joyZ,
+        dropBtnPress: s.dropBtnPress,
+        viewBtnPress: s.viewBtnPress,
+        shuffleBtnPress: s.shuffleBtnPress,
+        hoverControl: hoverControlRef.current,
+        isDraggingJoystick: dragJoyRef.current.active,
+        isRotatedView: isRotatedViewRef.current,
+        isBusy: isBusyNow,
+        controlsDisabled: controlsDisabledNow,
+        coins: coinsRef.current,
+        prizes: prizesRef.current,
+        caughtIds: caughtIdsRef.current
+      }) || {};
+  }, []);
+
+  // Keep canvas crisp on mount and resize
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const updateSize = () => {
+      const rect = stage.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        canvasSizeRef.current = { width: rect.width, height: rect.height };
+        drawFrame();
+      }
+    };
+
+    updateSize();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateSize);
+      ro.observe(stage);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', updateSize);
+    return () => window.removeEventListener('resize', updateSize);
+  }, [drawFrame]);
+
+  // Load backlit Japanese pastel arcade backdrop illustration
+  useEffect(() => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = `${import.meta.env.BASE_URL}images/claw-stage-backdrop.svg`;
+    img.onload = () => {
+      backdropImgRef.current = img;
+      drawFrame();
+    };
+  }, [drawFrame]);
+
+  // Redraw immediately when prizes, caught list, coins, or rotated state updates while idle
+  useEffect(() => {
+    drawFrame();
+  }, [prizes, caughtIds, coins, isRotatedView, drawFrame]);
 
   const stopLoop = useCallback(() => {
     if (rafRef.current) {
@@ -266,22 +453,9 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
     return () => stopLoop();
   }, [stopLoop]);
 
-  const syncRender = useCallback(() => {
-    const s = simRef.current;
-    setRenderState({
-      clawX: s.clawX,
-      clawY: s.clawY,
-      clawTilt: s.cableAngle * RAD_TO_DEG,
-      headTilt: s.headAngle * RAD_TO_DEG,
-      clawOpen: s.clawOpen,
-      phase: s.phase,
-      grabbedId: s.grabbedId,
-      gripShaky: s.gripShaky,
-      releaseDropY: s.releaseDropY,
-      slippedPrize: s.slipped
-        ? { id: s.slipped.id, artId: s.slipped.artId, x: s.slipped.x, y: s.slipped.y, rot: s.slipped.rot }
-        : null
-    });
+  const setPhaseSafe = useCallback((nextPhase) => {
+    simRef.current.phase = nextPhase;
+    setPhaseState(nextPhase);
   }, []);
 
   const triggerDropInternal = useCallback(
@@ -298,35 +472,41 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
       coinsRef.current = remainingCoins;
 
       setShowEarnPanel(false);
-      s.dropSwingTilt =
-        Math.abs(s.cableAngle * RAD_TO_DEG) + Math.abs(s.headAngle * RAD_TO_DEG) * 0.5;
+      const tiltMag =
+        Math.hypot(s.cableAngleX, s.cableAngleZ) +
+        Math.hypot(s.headAngleX, s.headAngleZ) * 0.5;
+      s.dropSwingTilt = tiltMag * (180 / Math.PI);
 
-      // Subtle mechanical release jolt when the winch unlocks
+      // Subtle mechanical winch unlock jolt
       if (!reducedMotionRef.current) {
-        s.cableAngVel += (Math.random() - 0.5) * 1.1;
-        s.headAngVel += (Math.random() - 0.5) * 1.8;
+        s.cableAngVelX += (Math.random() - 0.5) * 1.1;
+        s.cableAngVelZ += (Math.random() - 0.5) * 1.1;
+        s.headAngVelX += (Math.random() - 0.5) * 1.8;
+        s.headAngVelZ += (Math.random() - 0.5) * 1.8;
       }
 
+      // Calibrate 3D drop depth to top-mound vs floor dolls underneath (clawX, clawZ)
       const available = prizesRef.current.filter((p) => !caughtIdsRef.current.includes(p.id));
-      const nearTop = available.some((p) => p.layer === 'top' && Math.abs(p.x - s.clawX) <= 4.0);
-      const nearMid = available.some((p) => p.layer === 'mid' && Math.abs(p.x - s.clawX) <= 4.0);
-      s.dropTargetY = nearTop ? 53 : nearMid ? 59 : 66;
+      const overTop = available.some(
+        (p) => p.layer === 'top' && Math.hypot(p.x - s.clawX, p.z - s.clawZ) <= 0.22
+      );
+      s.dropTargetY = overTop ? 0.50 : 0.34;
 
-      moveDirRef.current = 0;
-      pointerActiveDirRef.current = 0;
+      moveDirRef.current = { x: 0, z: 0 };
+      pointerDirRef.current = { x: 0, z: 0 };
       pressedKeysRef.current.clear();
-      nudgeTargetXRef.current = null;
+      nudgeTargetRef.current = null;
       s.turnTimer = null;
       setTurnTimeLeft(null);
-      s.phase = 'dropping';
       s.phaseTimer = 0;
+      setPhaseSafe('dropping');
       setStatusMessage(
         reason === 'timeout'
-          ? 'Time up! Auto-dropping claw...'
-          : 'Dropping claw... steady prongs!'
+          ? 'Time up! Auto-dropping 3D claw...'
+          : 'Dropping 3D claw... watch the swing!'
       );
     },
-    [onSpendCoin]
+    [onSpendCoin, setPhaseSafe]
   );
 
   const ensureLoop = useCallback(() => {
@@ -341,25 +521,71 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
       const reduced = reducedMotionRef.current;
       const speedMult = reduced ? 2.0 : 1;
       const prevVelX = s.velX;
+      const prevVelZ = s.velZ;
 
+      // Silky 3D camera yaw & pitch orbit with smooth release inertia (instant under reduced motion)
+      if (reduced) {
+        s.camYaw = s.targetCamYaw;
+        s.camPitch = s.targetCamPitch;
+        s.camVelYaw = 0;
+        s.camVelPitch = 0;
+      } else {
+        if (!dragCamRef.current.active && (Math.abs(s.camVelYaw) > 0.002 || Math.abs(s.camVelPitch) > 0.002)) {
+          s.targetCamYaw = Math.max(-MAX_YAW, Math.min(MAX_YAW, s.targetCamYaw + s.camVelYaw * dt));
+          s.targetCamPitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, s.targetCamPitch + s.camVelPitch * dt));
+          const decay = Math.exp(-7.2 * dt);
+          s.camVelYaw *= decay;
+          s.camVelPitch *= decay;
+          if (Math.abs(s.camVelYaw) < 0.002) s.camVelYaw = 0;
+          if (Math.abs(s.camVelPitch) < 0.002) s.camVelPitch = 0;
+          const rotated =
+            Math.abs(s.targetCamYaw) > 0.05 || Math.abs(s.targetCamPitch - DEFAULT_PITCH) > 0.04;
+          setIsRotatedView((prev) => (prev === rotated ? prev : rotated));
+        }
+
+        const lerpRate = 1 - Math.exp(-(dragCamRef.current.active ? 22 : 12) * dt);
+        s.camYaw += (s.targetCamYaw - s.camYaw) * lerpRate;
+        s.camPitch += (s.targetCamPitch - s.camPitch) * lerpRate;
+        if (Math.abs(s.targetCamYaw - s.camYaw) < 0.0008) {
+          s.camYaw = s.targetCamYaw;
+        }
+        if (Math.abs(s.targetCamPitch - s.camPitch) < 0.0008) {
+          s.camPitch = s.targetCamPitch;
+        }
+      }
+
+      // Tumbling slipped doll falling back onto the 3D plushie mound
       if (s.slipped) {
-        s.slipped.velY += 245 * speedMult * dt;
+        s.slipped.velY -= 4.2 * speedMult * dt;
         s.slipped.y += s.slipped.velY * dt;
         if (!reduced) {
-          s.slipped.rot += 190 * dt;
+          s.slipped.rot += 4.6 * dt;
         }
         s.slipped.x += (s.slipped.targetX - s.slipped.x) * Math.min(1, 5.5 * dt);
+        s.slipped.z += (s.slipped.targetZ - s.slipped.z) * Math.min(1, 5.5 * dt);
 
-        if (s.slipped.y >= 78) {
+        if (s.slipped.y <= s.slipped.targetY + 0.14) {
           const landed = s.slipped;
           s.slipped = null;
+          setHasSlipped(false);
+          if (!reduced) {
+            // Heavy plushie landing thud: compresses downward then springs back into a settled rest!
+            s.dollSquash[landed.id] = {
+              squash: -0.24,
+              vel: 0.4,
+              rock: (Math.random() < 0.5 ? -1 : 1) * 0.24,
+              rockVel: 0
+            };
+          }
           setPrizes((prev) => {
             const updated = prev.map((p) =>
               p.id === landed.id
                 ? {
                     ...p,
-                    x: +landed.targetX.toFixed(1),
-                    tilt: reduced ? 0 : +((Math.random() - 0.5) * 44).toFixed(1)
+                    x: +landed.targetX.toFixed(3),
+                    z: +landed.targetZ.toFixed(3),
+                    y: landed.targetY,
+                    tilt: reduced ? 0 : +((Math.random() - 0.5) * 0.72).toFixed(3)
                   }
                 : p
             );
@@ -373,54 +599,96 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
         const maxSpeed = MAX_MOVE_SPEED * speedMult;
         const accel = MOVE_ACCEL * speedMult;
         const brake = BRAKE_DECEL * speedMult;
+        const dirX = moveDirRef.current.x;
+        const dirZ = moveDirRef.current.z;
 
-        if (moveDirRef.current !== 0) {
-          nudgeTargetXRef.current = null;
-          s.velX += moveDirRef.current * accel * dt;
-          s.velX = Math.max(-maxSpeed, Math.min(maxSpeed, s.velX));
-        } else if (nudgeTargetXRef.current !== null) {
-          const diff = nudgeTargetXRef.current - s.clawX;
-          if (Math.abs(diff) <= 0.12) {
-            s.clawX = nudgeTargetXRef.current;
-            s.velX = 0;
-            nudgeTargetXRef.current = null;
+        if (dirX !== 0 || dirZ !== 0) {
+          nudgeTargetRef.current = null;
+          const mag = Math.hypot(dirX, dirZ);
+          const scale = mag > 1 ? 1 / mag : 1;
+          const tx = dirX * scale;
+          const tz = dirZ * scale;
+
+          if (Math.abs(tx) > 0.01) {
+            const targetVx = tx * maxSpeed;
+            if (Math.abs(targetVx - s.velX) <= accel * dt) {
+              s.velX = targetVx;
+            } else {
+              s.velX += Math.sign(targetVx - s.velX) * accel * dt;
+            }
           } else {
-            const desiredVel = Math.sign(diff) * Math.min(maxSpeed * 0.72, Math.abs(diff) * 16);
-            s.velX += (desiredVel - s.velX) * Math.min(1, 24 * dt);
+            const dec = Math.sign(s.velX) * brake * dt;
+            s.velX = Math.abs(dec) >= Math.abs(s.velX) ? 0 : s.velX - dec;
           }
-        } else if (Math.abs(s.velX) > 0.2) {
-          const decel = Math.sign(s.velX) * brake * dt;
-          if (Math.abs(decel) >= Math.abs(s.velX)) {
-            s.velX = 0;
+
+          if (Math.abs(tz) > 0.01) {
+            const targetVz = tz * maxSpeed;
+            if (Math.abs(targetVz - s.velZ) <= accel * dt) {
+              s.velZ = targetVz;
+            } else {
+              s.velZ += Math.sign(targetVz - s.velZ) * accel * dt;
+            }
           } else {
-            s.velX -= decel;
+            const dec = Math.sign(s.velZ) * brake * dt;
+            s.velZ = Math.abs(dec) >= Math.abs(s.velZ) ? 0 : s.velZ - dec;
+          }
+        } else if (nudgeTargetRef.current !== null) {
+          const dx = nudgeTargetRef.current.x - s.clawX;
+          const dz = nudgeTargetRef.current.z - s.clawZ;
+          if (Math.hypot(dx, dz) <= 0.004) {
+            s.clawX = nudgeTargetRef.current.x;
+            s.clawZ = nudgeTargetRef.current.z;
+            s.velX = 0;
+            s.velZ = 0;
+            nudgeTargetRef.current = null;
+          } else {
+            const desX = Math.sign(dx) * Math.min(maxSpeed * 0.72, Math.abs(dx) * 17);
+            const desZ = Math.sign(dz) * Math.min(maxSpeed * 0.72, Math.abs(dz) * 17);
+            s.velX += (desX - s.velX) * Math.min(1, 25 * dt);
+            s.velZ += (desZ - s.velZ) * Math.min(1, 25 * dt);
           }
         } else {
-          s.velX = 0;
+          const decX = Math.sign(s.velX) * brake * dt;
+          s.velX = Math.abs(decX) >= Math.abs(s.velX) ? 0 : s.velX - decX;
+          const decZ = Math.sign(s.velZ) * brake * dt;
+          s.velZ = Math.abs(decZ) >= Math.abs(s.velZ) ? 0 : s.velZ - decZ;
         }
 
         s.clawX += s.velX * dt;
-        if (s.clawX <= MIN_X) {
-          s.clawX = MIN_X;
-          if (s.velX < -4 && !reduced) {
-            // Hard bumper hit kicks the hanging claw back hard
-            s.cableAngVel += Math.min(3.4, Math.abs(s.velX) * 0.08);
-            s.headAngVel += Math.min(4.0, Math.abs(s.velX) * 0.1);
+        s.clawZ += s.velZ * dt;
+
+        // X wall bumper hits kick the 3D hanging claw
+        if (s.clawX <= WORLD_BOUNDS.minX) {
+          s.clawX = WORLD_BOUNDS.minX;
+          if (s.velX < -0.15 && !reduced) {
+            s.cableAngVelX += Math.min(3.5, Math.abs(s.velX) * 2.8);
+            s.headAngVelX += Math.min(4.2, Math.abs(s.velX) * 3.4);
           }
           if (s.velX < 0) s.velX = 0;
-          if (nudgeTargetXRef.current !== null && nudgeTargetXRef.current <= MIN_X) {
-            nudgeTargetXRef.current = null;
-          }
-        } else if (s.clawX >= MAX_X) {
-          s.clawX = MAX_X;
-          if (s.velX > 4 && !reduced) {
-            s.cableAngVel -= Math.min(3.4, Math.abs(s.velX) * 0.08);
-            s.headAngVel -= Math.min(4.0, Math.abs(s.velX) * 0.1);
+        } else if (s.clawX >= WORLD_BOUNDS.maxX) {
+          s.clawX = WORLD_BOUNDS.maxX;
+          if (s.velX > 0.15 && !reduced) {
+            s.cableAngVelX -= Math.min(3.5, Math.abs(s.velX) * 2.8);
+            s.headAngVelX -= Math.min(4.2, Math.abs(s.velX) * 3.4);
           }
           if (s.velX > 0) s.velX = 0;
-          if (nudgeTargetXRef.current !== null && nudgeTargetXRef.current >= MAX_X) {
-            nudgeTargetXRef.current = null;
+        }
+
+        // Z wall bumper hits kick the 3D hanging claw forward/backward
+        if (s.clawZ <= WORLD_BOUNDS.minZ) {
+          s.clawZ = WORLD_BOUNDS.minZ;
+          if (s.velZ < -0.15 && !reduced) {
+            s.cableAngVelZ += Math.min(3.5, Math.abs(s.velZ) * 2.8);
+            s.headAngVelZ += Math.min(4.2, Math.abs(s.velZ) * 3.4);
           }
+          if (s.velZ < 0) s.velZ = 0;
+        } else if (s.clawZ >= WORLD_BOUNDS.maxZ) {
+          s.clawZ = WORLD_BOUNDS.maxZ;
+          if (s.velZ > 0.15 && !reduced) {
+            s.cableAngVelZ -= Math.min(3.5, Math.abs(s.velZ) * 2.8);
+            s.headAngVelZ -= Math.min(4.2, Math.abs(s.velZ) * 3.4);
+          }
+          if (s.velZ > 0) s.velZ = 0;
         }
 
         s.clawOpen += (28 - s.clawOpen) * Math.min(1, 10 * dt);
@@ -435,40 +703,48 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
         }
       } else if (s.phase === 'dropping') {
         s.velX *= Math.max(0, 1 - 12 * dt);
-        s.clawX = Math.max(MIN_X, Math.min(MAX_X, s.clawX + s.velX * dt));
-        s.clawOpen += (42 - s.clawOpen) * Math.min(1, 12 * dt);
-        s.clawY += 76 * speedMult * dt;
-        if (s.clawY >= s.dropTargetY) {
+        s.velZ *= Math.max(0, 1 - 12 * dt);
+        s.clawX = Math.max(WORLD_BOUNDS.minX, Math.min(WORLD_BOUNDS.maxX, s.clawX + s.velX * dt));
+        s.clawZ = Math.max(WORLD_BOUNDS.minZ, Math.min(WORLD_BOUNDS.maxZ, s.clawZ + s.velZ * dt));
+        s.clawOpen += (44 - s.clawOpen) * Math.min(1, 12 * dt);
+        s.clawY -= 1.28 * speedMult * dt;
+
+        if (s.clawY <= s.dropTargetY) {
           s.clawY = s.dropTargetY;
           s.velX = 0;
+          s.velZ = 0;
           if (!reduced) {
-            // Sudden touchdown jolt when pincers hit the plushie pile
-            s.cableAngVel += (Math.random() - 0.5) * 2.2;
-            s.headAngVel += (Math.random() - 0.5) * 3.8;
+            s.cableAngVelX += (Math.random() - 0.5) * 2.2;
+            s.cableAngVelZ += (Math.random() - 0.5) * 2.2;
+            s.headAngVelX += (Math.random() - 0.5) * 3.6;
+            s.headAngVelZ += (Math.random() - 0.5) * 3.6;
           }
-          s.phase = 'closing';
           s.phaseTimer = 0;
+          setPhaseSafe('closing');
         }
       } else if (s.phase === 'closing') {
         s.phaseTimer += dt * speedMult;
         s.clawOpen += (11 - s.clawOpen) * Math.min(1, 15 * dt);
 
         if (s.phaseTimer >= 0.34) {
-          // Real geometric grab offset from the swinging cable + loose pincer head
-          const swingOffset = reduced
-            ? 0
-            : Math.sin(s.cableAngle) * (s.clawY * 0.34) + Math.sin(s.headAngle) * 1.9;
-          const effectiveX = s.clawX + swingOffset;
+          // Exact 3D claw tip projection including both cable swing and loose head whip
+          const cableLen = Math.max(0.14, 1.39 - s.clawY);
+          const effectiveX = reduced
+            ? s.clawX
+            : s.clawX + Math.sin(s.cableAngleX) * cableLen + Math.sin(s.cableAngleX + s.headAngleX) * 0.22;
+          const effectiveZ = reduced
+            ? s.clawZ
+            : s.clawZ + Math.sin(s.cableAngleZ) * cableLen + Math.sin(s.cableAngleZ + s.headAngleZ) * 0.22;
 
           const available = prizesRef.current.filter((p) => !caughtIdsRef.current.includes(p.id));
-          const layerPriority = { top: 0, mid: 1, floor: 2 };
           let best = null;
           let bestScore = Infinity;
           let bestDist = Infinity;
 
           for (const p of available) {
-            const dist = Math.abs(p.x - effectiveX);
-            const score = dist + layerPriority[p.layer] * 0.45;
+            const dist = Math.hypot(p.x - effectiveX, p.z - effectiveZ);
+            const layerBias = p.layer === 'top' ? 0 : 0.04;
+            const score = dist + layerBias;
             if (score < bestScore) {
               bestScore = score;
               bestDist = dist;
@@ -476,21 +752,22 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
             }
           }
 
-          const swingPenalty = !reduced && s.dropSwingTilt > 4.5 ? 0.14 : 0;
+          const swingPenalty = !reduced && s.dropSwingTilt > 5.0 ? 0.14 : 0;
           const buriedPenalty =
             best &&
             best.layer !== 'top' &&
             available.some(
               (other) =>
                 other.id !== best.id &&
-                layerPriority[other.layer] < layerPriority[best.layer] &&
-                Math.abs(other.x - best.x) < 5.5
+                other.layer === 'top' &&
+                Math.hypot(other.x - best.x, other.z - best.z) < 0.24
             )
               ? 0.14
               : 0;
 
-          if (best && bestDist <= 0.95) {
-            const slipChance = Math.min(0.92, 0.76 + swingPenalty + buriedPenalty);
+          if (best && bestDist <= 0.115) {
+            // Pinpoint 3D center alignment: ~28% hold on calm exposed doll, ~72%+ dramatic slip
+            const slipChance = Math.min(0.92, 0.72 + swingPenalty + buriedPenalty);
             const willSlip = Math.random() < slipChance;
             s.grabbedId = best.id;
             s.gripShaky = willSlip;
@@ -498,162 +775,210 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
             s.slipStage = Math.random() < 0.48 ? 'lifting' : 'returning';
             s.slipThreshold =
               s.slipStage === 'lifting'
-                ? 17 + Math.random() * 22
-                : 15 + Math.random() * 26;
+                ? 0.72 + Math.random() * 0.34
+                : 0.28 + Math.random() * 0.48;
             setStatusMessage(
               willSlip
-                ? `Hooked ${best.name}... weak arcade prongs shaking!`
-                : `Pinpoint lock on ${best.name}! Holding tight...`
+                ? `Hooked ${best.name}! Weak 3D prongs straining...`
+                : `Dead-center 3D lock on ${best.name}! Lifting up...`
             );
-          } else if (best && bestDist <= 2.45) {
-            const slipChance = Math.min(0.97, 0.94 + swingPenalty * 0.3);
+          } else if (best && bestDist <= 0.225) {
+            // Off-center 3D snag: 92%+ slip rate
+            const slipChance = Math.min(0.96, 0.92 + swingPenalty * 0.3);
             const willSlip = Math.random() < slipChance;
             s.grabbedId = best.id;
             s.gripShaky = true;
             s.willSlip = willSlip;
-            s.slipStage = Math.random() < 0.65 ? 'lifting' : 'returning';
+            s.slipStage = Math.random() < 0.62 ? 'lifting' : 'returning';
             s.slipThreshold =
               s.slipStage === 'lifting'
-                ? 22 + Math.random() * 22
-                : 18 + Math.random() * 28;
-            setStatusMessage(`Clipped the edge of ${best.name}... prongs losing grip!`);
-          } else if (best && bestDist <= 6.5) {
+                ? 0.64 + Math.random() * 0.32
+                : 0.32 + Math.random() * 0.45;
+            setStatusMessage(`Clipped the edge of ${best.name}... prongs slipping!`);
+          } else if (best && bestDist <= 0.34) {
+            // Near-miss 3D knock shifts doll in (x, z) and kicks the loose claw
             s.grabbedId = null;
-            const nudgeDir = best.x >= effectiveX ? 1 : -1;
-            const nudgedX = Math.max(29, Math.min(89, +(best.x + nudgeDir * 3.8).toFixed(1)));
+            const nx = best.x - effectiveX;
+            const nz = best.z - effectiveZ;
+            const nLen = Math.max(0.001, Math.hypot(nx, nz));
+            let nudgedX = Math.max(-1.04, Math.min(1.04, +(best.x + (nx / nLen) * 0.14).toFixed(3)));
+            let nudgedZ = Math.max(-0.62, Math.min(0.56, +(best.z + (nz / nLen) * 0.12).toFixed(3)));
+            if (isInsideChuteZone(nudgedX, nudgedZ)) {
+              nudgedX = best.x;
+              nudgedZ = best.z;
+            }
             if (!reduced) {
-              // Bumping a doll kicks the loose claw sideways
-              s.cableAngVel -= nudgeDir * 2.1;
-              s.headAngVel -= nudgeDir * 3.6;
+              s.cableAngVelX -= (nx / nLen) * 2.2;
+              s.cableAngVelZ -= (nz / nLen) * 2.2;
+              s.headAngVelX -= (nx / nLen) * 3.5;
+              s.headAngVelZ -= (nz / nLen) * 3.5;
+              s.dollSquash[best.id] = {
+                squash: -0.14,
+                vel: 0.2,
+                rock: Math.sign(nx || 1) * 0.28,
+                rockVel: 0
+              };
             }
             setPrizes((prev) => {
               const updated = prev.map((p) =>
                 p.id === best.id
-                  ? { ...p, x: nudgedX, tilt: reduced ? 0 : +(nudgeDir * (20 + Math.random() * 14)).toFixed(1) }
+                  ? { ...p, x: nudgedX, z: nudgedZ, tilt: reduced ? 0 : +((Math.random() - 0.5) * 0.7).toFixed(3) }
                   : p
               );
               prizesRef.current = updated;
               return updated;
             });
-            setStatusMessage(`Knocked ${best.name} sideways! Let the claw stop swinging and hit dead-center.`);
+            setStatusMessage(`Knocked ${best.name} aside! Use Side View to check front/back depth.`);
           } else {
             s.grabbedId = null;
-            setStatusMessage('Empty grab! Steady the swing and aim directly over a top doll.');
+            setStatusMessage('Empty 3D grab! Watch the floor shadow and try Side View to line up.');
           }
 
-          s.phase = 'lifting';
           s.phaseTimer = 0;
+          setPhaseSafe('lifting');
         }
       } else if (s.phase === 'lifting') {
-        const liftSpeed = s.grabbedId ? (s.gripShaky ? 36 : 46) : 68;
-        s.clawY -= liftSpeed * speedMult * dt;
+        const liftSpeed = s.grabbedId ? (s.gripShaky ? 0.62 : 0.78) : 1.15;
+        s.clawY += liftSpeed * speedMult * dt;
 
         if (s.grabbedId && s.willSlip) {
           s.clawOpen += (22 - s.clawOpen) * Math.min(1, 2.8 * dt);
         }
 
-        if (s.grabbedId && s.willSlip && s.slipStage === 'lifting' && s.clawY <= s.slipThreshold) {
+        if (s.grabbedId && s.willSlip && s.slipStage === 'lifting' && s.clawY >= s.slipThreshold) {
           const slippedItem = prizesRef.current.find((p) => p.id === s.grabbedId);
-          const shift = (Math.random() - 0.5) * 9;
-          const landX = Math.max(29, Math.min(89, s.clawX + shift));
+          let landX = Math.max(-1.04, Math.min(1.04, s.clawX + (Math.random() - 0.5) * 0.24));
+          let landZ = Math.max(-0.62, Math.min(0.56, s.clawZ + (Math.random() - 0.5) * 0.18));
+          if (isInsideChuteZone(landX, landZ)) {
+            landX = -0.50;
+          }
           s.slipped = {
             id: s.grabbedId,
             artId: slippedItem?.artId || 'knight',
             x: s.clawX,
-            y: s.clawY + 12,
-            velY: 12,
+            y: s.clawY - 0.24,
+            z: s.clawZ,
+            velY: -0.25,
             rot: 0,
-            targetX: landX
+            targetX: landX,
+            targetZ: landZ,
+            targetY: slippedItem?.y || 0
           };
+          setHasSlipped(true);
           s.grabbedId = null;
           s.willSlip = false;
           s.gripShaky = false;
-          s.clawOpen = 40;
+          s.clawOpen = 42;
           if (!reduced) {
-            // Sudden weight loss makes the empty claw recoil & whip
-            s.cableAngVel += (Math.random() - 0.5) * 4.2;
-            s.headAngVel += (Math.random() - 0.5) * 6.5;
+            s.cableAngVelX += (Math.random() - 0.5) * 4.4;
+            s.cableAngVelZ += (Math.random() - 0.5) * 4.0;
+            s.headAngVelX += (Math.random() - 0.5) * 6.5;
+            s.headAngVelZ += (Math.random() - 0.5) * 6.0;
           }
           if (slippedItem) {
-            setStatusMessage(`Slipped! ${slippedItem.name} dropped right back onto the pile.`);
+            setStatusMessage(`Slipped! ${slippedItem.name} tumbled back onto the 3D pile.`);
           }
         }
 
-        if (s.clawY <= REST_Y) {
+        if (s.clawY >= REST_Y) {
           s.clawY = REST_Y;
           if (!reduced) {
-            s.cableAngVel += (Math.random() - 0.5) * 1.4;
+            s.cableAngVelX += (Math.random() - 0.5) * 1.4;
+            s.cableAngVelZ += (Math.random() - 0.5) * 1.2;
           }
           if (s.grabbedId) {
-            s.phase = 'returning';
+            setPhaseSafe('returning');
           } else {
-            s.phase = 'idle';
+            setPhaseSafe('idle');
             if (coinsRef.current <= 0 && caughtIdsRef.current.length < DOLL_COUNT) {
-              setStatusMessage('Out of coins! Read more of Buah Pikiran to earn extra coins.');
+              setStatusMessage('Out of coins! Explore more of Buah Pikiran to earn extra coins.');
             }
           }
         }
       } else if (s.phase === 'returning') {
-        const diff = CHUTE_X - s.clawX;
-        const moveStep = Math.sign(diff) * Math.min(Math.abs(diff), 42 * speedMult * dt);
-        s.velX = moveStep / dt;
-        s.clawX += moveStep;
+        const dx = WORLD_BOUNDS.chuteX - s.clawX;
+        const dz = WORLD_BOUNDS.chuteZ - s.clawZ;
+        const dist = Math.hypot(dx, dz);
+        const returnSpeed = 0.85 * speedMult;
 
         if (s.grabbedId && s.willSlip) {
           s.clawOpen += (24 - s.clawOpen) * Math.min(1, 2.6 * dt);
         }
 
-        if (s.grabbedId && s.willSlip && s.slipStage === 'returning' && s.clawX <= s.slipThreshold && s.clawX >= 29) {
+        if (
+          s.grabbedId &&
+          s.willSlip &&
+          s.slipStage === 'returning' &&
+          dist <= s.slipThreshold &&
+          !isInsideChuteZone(s.clawX, s.clawZ)
+        ) {
           const slippedItem = prizesRef.current.find((p) => p.id === s.grabbedId);
-          const landX = Math.max(29, Math.min(89, s.clawX));
           s.slipped = {
             id: s.grabbedId,
             artId: slippedItem?.artId || 'knight',
             x: s.clawX,
-            y: REST_Y + 12,
-            velY: 14,
+            y: REST_Y - 0.24,
+            z: s.clawZ,
+            velY: -0.3,
             rot: 0,
-            targetX: landX
+            targetX: Math.max(-1.04, Math.min(1.04, s.clawX)),
+            targetZ: Math.max(-0.62, Math.min(0.56, s.clawZ)),
+            targetY: 0
           };
+          setHasSlipped(true);
           s.grabbedId = null;
           s.willSlip = false;
           s.gripShaky = false;
-          s.clawOpen = 40;
+          s.clawOpen = 42;
           s.velX = 0;
-          s.phase = 'idle';
+          s.velZ = 0;
+          setPhaseSafe('idle');
           if (!reduced) {
-            s.cableAngVel += (Math.random() - 0.5) * 4.5;
-            s.headAngVel += (Math.random() - 0.5) * 6.8;
+            s.cableAngVelX += (Math.random() - 0.5) * 4.6;
+            s.cableAngVelZ += (Math.random() - 0.5) * 4.2;
+            s.headAngVelX += (Math.random() - 0.5) * 6.8;
           }
           if (slippedItem) {
             setStatusMessage(
               coinsRef.current <= 0
-                ? `${slippedItem.name} slipped inches from the chute! Explore pages to earn more coins.`
-                : `${slippedItem.name} slipped inches from the chute! Brutal arcade prongs.`
+                ? `${slippedItem.name} slipped right before the chute! Explore pages for more coins.`
+                : `${slippedItem.name} slipped right before the chute! Brutal arcade prongs.`
             );
           }
-        } else if (Math.abs(diff) <= 0.7) {
-          s.clawX = CHUTE_X;
+        } else if (dist <= 0.02) {
+          s.clawX = WORLD_BOUNDS.chuteX;
+          s.clawZ = WORLD_BOUNDS.chuteZ;
           s.velX = 0;
-          s.phase = 'releasing';
+          s.velZ = 0;
           s.phaseTimer = 0;
-          s.releaseDropY = REST_Y + 9;
-          s.releaseVelY = 0;
+          s.releaseX = WORLD_BOUNDS.chuteX;
+          s.releaseY = REST_Y - 0.24;
+          s.releaseZ = WORLD_BOUNDS.chuteZ;
+          s.releaseVelY = -0.2;
+          setPhaseSafe('releasing');
+        } else {
+          const stepDist = Math.min(dist, returnSpeed * dt);
+          const stepX = (dx / dist) * stepDist;
+          const stepZ = (dz / dist) * stepDist;
+          s.velX = stepX / dt;
+          s.velZ = stepZ / dt;
+          s.clawX += stepX;
+          s.clawZ += stepZ;
         }
       } else if (s.phase === 'releasing') {
         s.phaseTimer += dt * speedMult;
-        s.clawOpen += (42 - s.clawOpen) * Math.min(1, 14 * dt);
-        s.releaseVelY += 235 * speedMult * dt;
-        s.releaseDropY += s.releaseVelY * dt;
+        s.clawOpen += (44 - s.clawOpen) * Math.min(1, 14 * dt);
+        s.releaseVelY -= 4.4 * speedMult * dt;
+        s.releaseY += s.releaseVelY * dt;
 
-        if (s.releaseDropY >= 86) {
+        if (s.releaseY <= 0.18) {
           const deliveredId = s.grabbedId;
           const deliveredPrize = prizesRef.current.find((p) => p.id === deliveredId);
           s.grabbedId = null;
           s.gripShaky = false;
           s.willSlip = false;
-          s.phase = 'idle';
-          s.releaseDropY = REST_Y;
+          s.releaseY = REST_Y;
+          setPhaseSafe('idle');
 
           if (deliveredPrize) {
             const nextCaught = caughtIdsRef.current.includes(deliveredId)
@@ -664,7 +989,7 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
             setLastCaught(deliveredPrize);
             const remaining = DOLL_COUNT - nextCaught.length;
             if (remaining === 0) {
-              setStatusMessage(`Legendary! You cleared all ${DOLL_COUNT} random dolls!`);
+              setStatusMessage(`Legendary! You cleared all ${DOLL_COUNT} 3D dolls!`);
             } else if (coinsRef.current <= 0) {
               setStatusMessage(`Won ${deliveredPrize.name}! Visit more pages to earn extra coins.`);
             } else {
@@ -678,88 +1003,188 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
         }
       }
 
-      // Real-life unstable compound pendulum physics (fixed sub-stepping for crisp, lively swing)
+      // True 3D Compound Spherical Pendulum Physics (sub-stepped for ultra-smooth, unstable real-life swing)
       const accelX = (s.velX - prevVelX) / dt;
+      const accelZ = (s.velZ - prevVelZ) / dt;
+
       if (reduced) {
-        s.cableAngle = 0;
-        s.cableAngVel = 0;
-        s.headAngle = 0;
-        s.headAngVel = 0;
+        s.cableAngleX = 0;
+        s.cableAngVelX = 0;
+        s.cableAngleZ = 0;
+        s.cableAngVelZ = 0;
+        s.headAngleX = 0;
+        s.headAngVelX = 0;
+        s.headAngleZ = 0;
+        s.headAngVelZ = 0;
       } else {
         const subSteps = Math.max(1, Math.ceil(dt / 0.008));
         const h = dt / subSteps;
         const g = 11.4;
-        const cableLength = 0.24 + (s.clawY / 100) * 0.96;
-        // Low realistic damping so the claw keeps swinging naturally across 6-8 beats after stopping
-        const cableDamp = s.grabbedId ? 1.15 : 0.88;
-        const accelDrive = Math.max(-7.2, Math.min(7.2, accelX * 0.0155));
+        const cableLength = 0.22 + (1.39 - s.clawY) * 0.78;
+        const cableDamp = s.grabbedId ? 1.12 : 0.84;
+        const driveX = Math.max(-7.5, Math.min(7.5, accelX * 0.62));
+        const driveZ = Math.max(-7.5, Math.min(7.5, accelZ * 0.62));
 
         for (let i = 0; i < subSteps; i += 1) {
-          const rattle =
+          const rattleX =
             s.gripShaky && s.grabbedId
-              ? Math.sin(now * 0.041) * 14 + Math.sin(now * 0.097) * 8
+              ? Math.sin(now * 0.043) * 14 + Math.sin(now * 0.097) * 8
+              : 0;
+          const rattleZ =
+            s.gripShaky && s.grabbedId
+              ? Math.cos(now * 0.039) * 12 + Math.sin(now * 0.089) * 7
               : 0;
 
-          // Primary hanging cable pendulum driven by gravity + trolley horizontal acceleration
-          const cableAlpha =
-            -(g / cableLength) * Math.sin(s.cableAngle) -
-            (accelDrive / cableLength) * Math.cos(s.cableAngle) -
-            cableDamp * s.cableAngVel;
-
-          s.cableAngVel += cableAlpha * h;
-          s.cableAngle += s.cableAngVel * h;
-
-          if (s.cableAngle > MAX_CABLE_RAD) {
-            s.cableAngle = MAX_CABLE_RAD;
-            if (s.cableAngVel > 0) s.cableAngVel *= -0.45;
-          } else if (s.cableAngle < -MAX_CABLE_RAD) {
-            s.cableAngle = -MAX_CABLE_RAD;
-            if (s.cableAngVel < 0) s.cableAngVel *= -0.45;
+          // X-axis cable + loose head
+          const alphaX =
+            -(g / cableLength) * Math.sin(s.cableAngleX) -
+            (driveX / cableLength) * Math.cos(s.cableAngleX) -
+            cableDamp * s.cableAngVelX;
+          s.cableAngVelX += alphaX * h;
+          s.cableAngleX += s.cableAngVelX * h;
+          if (s.cableAngleX > MAX_CABLE_RAD) {
+            s.cableAngleX = MAX_CABLE_RAD;
+            if (s.cableAngVelX > 0) s.cableAngVelX *= -0.45;
+          } else if (s.cableAngleX < -MAX_CABLE_RAD) {
+            s.cableAngleX = -MAX_CABLE_RAD;
+            if (s.cableAngVelX < 0) s.cableAngVelX *= -0.45;
           }
 
-          // Secondary loose-jointed pincer head lagging behind the cable's angular whip
-          const headAlpha =
-            -52 * Math.sin(s.headAngle) -
-            cableAlpha * 0.44 -
-            3.1 * s.headAngVel +
-            rattle;
+          const headAlphaX = -52 * Math.sin(s.headAngleX) - alphaX * 0.44 - 3.0 * s.headAngVelX + rattleX;
+          s.headAngVelX += headAlphaX * h;
+          s.headAngleX += s.headAngVelX * h;
+          if (s.headAngleX > MAX_HEAD_RAD) {
+            s.headAngleX = MAX_HEAD_RAD;
+            if (s.headAngVelX > 0) s.headAngVelX *= -0.4;
+          } else if (s.headAngleX < -MAX_HEAD_RAD) {
+            s.headAngleX = -MAX_HEAD_RAD;
+            if (s.headAngVelX < 0) s.headAngVelX *= -0.4;
+          }
 
-          s.headAngVel += headAlpha * h;
-          s.headAngle += s.headAngVel * h;
+          // Z-axis cable + loose head
+          const alphaZ =
+            -(g / cableLength) * Math.sin(s.cableAngleZ) -
+            (driveZ / cableLength) * Math.cos(s.cableAngleZ) -
+            cableDamp * s.cableAngVelZ;
+          s.cableAngVelZ += alphaZ * h;
+          s.cableAngleZ += s.cableAngVelZ * h;
+          if (s.cableAngleZ > MAX_CABLE_RAD) {
+            s.cableAngleZ = MAX_CABLE_RAD;
+            if (s.cableAngVelZ > 0) s.cableAngVelZ *= -0.45;
+          } else if (s.cableAngleZ < -MAX_CABLE_RAD) {
+            s.cableAngleZ = -MAX_CABLE_RAD;
+            if (s.cableAngVelZ < 0) s.cableAngVelZ *= -0.45;
+          }
 
-          if (s.headAngle > MAX_HEAD_RAD) {
-            s.headAngle = MAX_HEAD_RAD;
-            if (s.headAngVel > 0) s.headAngVel *= -0.4;
-          } else if (s.headAngle < -MAX_HEAD_RAD) {
-            s.headAngle = -MAX_HEAD_RAD;
-            if (s.headAngVel < 0) s.headAngVel *= -0.4;
+          const headAlphaZ = -52 * Math.sin(s.headAngleZ) - alphaZ * 0.44 - 3.0 * s.headAngVelZ + rattleZ;
+          s.headAngVelZ += headAlphaZ * h;
+          s.headAngleZ += s.headAngVelZ * h;
+          if (s.headAngleZ > MAX_HEAD_RAD) {
+            s.headAngleZ = MAX_HEAD_RAD;
+            if (s.headAngVelZ > 0) s.headAngVelZ *= -0.4;
+          } else if (s.headAngleZ < -MAX_HEAD_RAD) {
+            s.headAngleZ = -MAX_HEAD_RAD;
+            if (s.headAngVelZ < 0) s.headAngVelZ *= -0.4;
           }
         }
       }
 
-      syncRender();
+      // Heavy spring-damped squash & rock recovery for landed or bumped plushies
+      const squashKeys = Object.keys(s.dollSquash);
+      if (squashKeys.length > 0) {
+        if (reduced) {
+          s.dollSquash = {};
+        } else {
+          const sSteps = Math.max(1, Math.ceil(dt / 0.016));
+          const sh = dt / sSteps;
+          squashKeys.forEach((id) => {
+            const imp = s.dollSquash[id];
+            for (let k = 0; k < sSteps; k += 1) {
+              const sqAccel = -145 * imp.squash - 15 * imp.vel;
+              imp.vel += sqAccel * sh;
+              imp.squash += imp.vel * sh;
+              const rkAccel = -85 * imp.rock - 11 * imp.rockVel;
+              imp.rockVel += rkAccel * sh;
+              imp.rock += imp.rockVel * sh;
+            }
+            if (
+              Math.abs(imp.squash) < 0.002 &&
+              Math.abs(imp.vel) < 0.01 &&
+              Math.abs(imp.rock) < 0.002 &&
+              Math.abs(imp.rockVel) < 0.01
+            ) {
+              delete s.dollSquash[id];
+            }
+          });
+        }
+      }
+
+      // Smooth 3D arcade console controls animation (joystick tilt + spring-loaded buttons)
+      const targetJoyX = s.phase === 'idle' ? moveDirRef.current.x : 0;
+      const targetJoyZ = s.phase === 'idle' ? moveDirRef.current.z : 0;
+      if (reduced) {
+        s.joyX = targetJoyX;
+        s.joyZ = targetJoyZ;
+        s.dropBtnPress = 0;
+        s.viewBtnPress = 0;
+        s.shuffleBtnPress = 0;
+      } else {
+        const joyLerp = 1 - Math.exp(-18 * dt);
+        s.joyX += (targetJoyX - s.joyX) * joyLerp;
+        s.joyZ += (targetJoyZ - s.joyZ) * joyLerp;
+        if (Math.abs(targetJoyX - s.joyX) < 0.004) s.joyX = targetJoyX;
+        if (Math.abs(targetJoyZ - s.joyZ) < 0.004) s.joyZ = targetJoyZ;
+
+        const btnDecay = Math.exp(-12 * dt);
+        s.dropBtnPress = s.dropBtnPress < 0.01 ? 0 : s.dropBtnPress * btnDecay;
+        s.viewBtnPress = s.viewBtnPress < 0.01 ? 0 : s.viewBtnPress * btnDecay;
+        s.shuffleBtnPress = s.shuffleBtnPress < 0.01 ? 0 : s.shuffleBtnPress * btnDecay;
+      }
+
+      drawFrame();
 
       const isSettled =
         s.phase === 'idle' &&
-        moveDirRef.current === 0 &&
-        nudgeTargetXRef.current === null &&
-        Math.abs(s.velX) < 0.05 &&
+        moveDirRef.current.x === 0 &&
+        moveDirRef.current.z === 0 &&
+        nudgeTargetRef.current === null &&
+        Math.abs(s.velX) < 0.005 &&
+        Math.abs(s.velZ) < 0.005 &&
         s.turnTimer === null &&
         s.slipped === null &&
-        Math.abs(s.cableAngle) < 0.0025 &&
-        Math.abs(s.cableAngVel) < 0.01 &&
-        Math.abs(s.headAngle) < 0.003 &&
-        Math.abs(s.headAngVel) < 0.01 &&
+        Object.keys(s.dollSquash).length === 0 &&
+        Math.abs(s.joyX) < 0.005 &&
+        Math.abs(s.joyZ) < 0.005 &&
+        s.dropBtnPress === 0 &&
+        s.viewBtnPress === 0 &&
+        s.shuffleBtnPress === 0 &&
+        Math.abs(s.camYaw - s.targetCamYaw) < 0.001 &&
+        Math.abs(s.camPitch - s.targetCamPitch) < 0.001 &&
+        Math.abs(s.camVelYaw) < 0.002 &&
+        Math.abs(s.camVelPitch) < 0.002 &&
+        Math.abs(s.cableAngleX) < 0.0025 &&
+        Math.abs(s.cableAngVelX) < 0.01 &&
+        Math.abs(s.cableAngleZ) < 0.0025 &&
+        Math.abs(s.cableAngVelZ) < 0.01 &&
+        Math.abs(s.headAngleX) < 0.003 &&
+        Math.abs(s.headAngVelX) < 0.01 &&
+        Math.abs(s.headAngleZ) < 0.003 &&
+        Math.abs(s.headAngVelZ) < 0.01 &&
         Math.abs(s.clawOpen - 28) < 0.2;
 
       if (isSettled) {
         s.velX = 0;
-        s.cableAngle = 0;
-        s.cableAngVel = 0;
-        s.headAngle = 0;
-        s.headAngVel = 0;
+        s.velZ = 0;
+        s.cableAngleX = 0;
+        s.cableAngVelX = 0;
+        s.cableAngleZ = 0;
+        s.cableAngVelZ = 0;
+        s.headAngleX = 0;
+        s.headAngVelX = 0;
+        s.headAngleZ = 0;
+        s.headAngVelZ = 0;
         s.clawOpen = 28;
-        syncRender();
+        drawFrame();
         rafRef.current = null;
       } else {
         rafRef.current = requestAnimationFrame(step);
@@ -767,17 +1192,17 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
     };
 
     rafRef.current = requestAnimationFrame(step);
-  }, [setCaughtIds, setPrizes, syncRender, triggerDropInternal]);
+  }, [drawFrame, setCaughtIds, setPhaseSafe, setPrizes, triggerDropInternal]);
 
   const startMove = useCallback(
-    (dir) => {
+    (dx, dz) => {
       const s = simRef.current;
       if (s.phase !== 'idle') return;
       if (coinsRef.current <= 0 || caughtIdsRef.current.length >= DOLL_COUNT) return;
       setShowEarnPanel(false);
-      nudgeTargetXRef.current = null;
-      moveDirRef.current = dir;
-      moveStartRef.current = { time: performance.now(), x: s.clawX, dir };
+      nudgeTargetRef.current = null;
+      moveDirRef.current = { x: dx, z: dz };
+      moveStartRef.current = { time: performance.now(), x: s.clawX, z: s.clawZ, dx, dz };
 
       if (s.turnTimer === null && !reducedMotionRef.current) {
         s.turnTimer = TURN_SECONDS;
@@ -789,26 +1214,34 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
   );
 
   const stopMove = useCallback(
-    (dir) => {
+    (axis) => {
       const s = simRef.current;
-      if (dir !== undefined && moveDirRef.current !== dir) return;
-
       const heldMs = performance.now() - moveStartRef.current.time;
-      const movedDist = Math.abs(s.clawX - moveStartRef.current.x);
+      const movedDist = Math.hypot(s.clawX - moveStartRef.current.x, s.clawZ - moveStartRef.current.z);
+      const prevDx = moveStartRef.current.dx;
+      const prevDz = moveStartRef.current.dz;
 
-      moveDirRef.current = 0;
+      if (axis === 'x') {
+        moveDirRef.current = { ...moveDirRef.current, x: 0 };
+      } else if (axis === 'z') {
+        moveDirRef.current = { ...moveDirRef.current, z: 0 };
+      } else {
+        moveDirRef.current = { x: 0, z: 0 };
+      }
 
-      // Guarantee a crisp, exact micro-nudge on very quick taps without causing extra sliding
+      // Crisp micro-nudge on quick tap or brief key press without over-sliding
       if (
         s.phase === 'idle' &&
-        moveStartRef.current.dir !== 0 &&
+        moveDirRef.current.x === 0 &&
+        moveDirRef.current.z === 0 &&
+        (prevDx !== 0 || prevDz !== 0) &&
         heldMs < 130 &&
         movedDist < NUDGE_STEP * 0.75
       ) {
-        nudgeTargetXRef.current = Math.max(
-          MIN_X,
-          Math.min(MAX_X, moveStartRef.current.x + moveStartRef.current.dir * NUDGE_STEP)
-        );
+        nudgeTargetRef.current = {
+          x: Math.max(WORLD_BOUNDS.minX, Math.min(WORLD_BOUNDS.maxX, moveStartRef.current.x + prevDx * NUDGE_STEP)),
+          z: Math.max(WORLD_BOUNDS.minZ, Math.min(WORLD_BOUNDS.maxZ, moveStartRef.current.z + prevDz * NUDGE_STEP))
+        };
         ensureLoop();
       }
     },
@@ -816,8 +1249,7 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
   );
 
   const handleSteerKeyClick = useCallback(
-    (dir, e) => {
-      // Only handle keyboard Enter/Space activation (e.detail === 0); mouse/touch already handled by pointerDown/Up
+    (dx, dz, e) => {
       if (e.detail !== 0) return;
       const s = simRef.current;
       if (s.phase !== 'idle') return;
@@ -827,17 +1259,295 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
         s.turnTimer = TURN_SECONDS;
         setTurnTimeLeft(TURN_SECONDS);
       }
-      const base = nudgeTargetXRef.current !== null ? nudgeTargetXRef.current : s.clawX;
-      nudgeTargetXRef.current = Math.max(MIN_X, Math.min(MAX_X, base + dir * NUDGE_STEP));
+      const base = nudgeTargetRef.current || { x: s.clawX, z: s.clawZ };
+      nudgeTargetRef.current = {
+        x: Math.max(WORLD_BOUNDS.minX, Math.min(WORLD_BOUNDS.maxX, base.x + dx * NUDGE_STEP)),
+        z: Math.max(WORLD_BOUNDS.minZ, Math.min(WORLD_BOUNDS.maxZ, base.z + dz * NUDGE_STEP))
+      };
       ensureLoop();
     },
     [ensureLoop]
   );
 
   const handleDrop = useCallback(() => {
+    if (!reducedMotionRef.current) {
+      simRef.current.dropBtnPress = 1;
+    }
     triggerDropInternal('manual');
     ensureLoop();
   }, [triggerDropInternal, ensureLoop]);
+
+  const toggleSideView = useCallback(() => {
+    const s = simRef.current;
+    if (!reducedMotionRef.current) {
+      s.viewBtnPress = 1;
+    }
+    s.camVelYaw = 0;
+    s.camVelPitch = 0;
+    const isCurrentlyRotated =
+      Math.abs(s.targetCamYaw) > 0.05 || Math.abs(s.targetCamPitch - DEFAULT_PITCH) > 0.04;
+    if (isCurrentlyRotated) {
+      s.targetCamYaw = 0;
+      s.targetCamPitch = DEFAULT_PITCH;
+      isRotatedViewRef.current = false;
+      setIsRotatedView(false);
+    } else {
+      s.targetCamYaw = SIDE_VIEW_YAW;
+      s.targetCamPitch = SIDE_VIEW_PITCH;
+      isRotatedViewRef.current = true;
+      setIsRotatedView(true);
+    }
+    ensureLoop();
+  }, [ensureLoop]);
+
+  const hitTest3DControl = useCallback((clientX, clientY) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    const targets = hitTargetsRef.current || {};
+    const order = ['joystick', 'dropBtn', 'viewBtn', 'shuffleBtn', 'coinSlot'];
+    let bestKey = null;
+    let bestDist = Infinity;
+    for (const key of order) {
+      const t = targets[key];
+      if (!t) continue;
+      const dist = Math.hypot(x - t.sx, y - t.sy);
+      if (dist <= t.hitRadius && dist < bestDist) {
+        bestDist = dist;
+        bestKey = key;
+      }
+    }
+    return bestKey;
+  }, []);
+
+  const handleShufflePile = useCallback(() => {
+    if (simRef.current.phase !== 'idle') return;
+    if (!reducedMotionRef.current) {
+      simRef.current.shuffleBtnPress = 1;
+    }
+    onResetPile();
+    setLastCaught(null);
+    setHasSlipped(false);
+    moveDirRef.current = { x: 0, z: 0 };
+    pointerDirRef.current = { x: 0, z: 0 };
+    pressedKeysRef.current.clear();
+    nudgeTargetRef.current = null;
+    const s = simRef.current;
+    s.slipped = null;
+    s.dollSquash = {};
+    s.turnTimer = null;
+    s.clawX = START_X;
+    s.clawZ = START_Z;
+    s.clawY = REST_Y;
+    s.velX = 0;
+    s.velZ = 0;
+    s.cableAngleX = 0;
+    s.cableAngVelX = 0;
+    s.cableAngleZ = 0;
+    s.cableAngVelZ = 0;
+    s.headAngleX = 0;
+    s.headAngVelX = 0;
+    s.headAngleZ = 0;
+    s.headAngVelZ = 0;
+    setTurnTimeLeft(null);
+    ensureLoop();
+    drawFrame();
+    setStatusMessage(`Shuffled a fresh 3D pile of ${DOLL_COUNT} dolls! Coins carry over.`);
+  }, [drawFrame, ensureLoop, onResetPile]);
+
+  const handleCanvasPointerDown = useCallback(
+    (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      const hit = hitTest3DControl(e.clientX, e.clientY);
+
+      if (hit === 'dropBtn') {
+        if (coinsRef.current <= 0 && simRef.current.phase === 'idle' && caughtIdsRef.current.length < DOLL_COUNT) {
+          setShowEarnPanel(true);
+        } else {
+          handleDrop();
+        }
+        return;
+      }
+      if (hit === 'viewBtn') {
+        toggleSideView();
+        return;
+      }
+      if (hit === 'shuffleBtn') {
+        handleShufflePile();
+        return;
+      }
+      if (hit === 'coinSlot') {
+        setShowEarnPanel((prev) => !prev);
+        return;
+      }
+      if (hit === 'joystick') {
+        if (simRef.current.phase !== 'idle') return;
+        if (coinsRef.current <= 0) {
+          setShowEarnPanel(true);
+          return;
+        }
+        if (caughtIdsRef.current.length >= DOLL_COUNT) return;
+        const canvas = canvasRef.current;
+        const rect = canvas.getBoundingClientRect();
+        const joyTarget = hitTargetsRef.current.joystick;
+        dragJoyRef.current = {
+          active: true,
+          pointerId: e.pointerId,
+          originX: rect.left + (joyTarget?.baseSx ?? e.clientX - rect.left),
+          originY: rect.top + (joyTarget?.baseSy ?? e.clientY - rect.top)
+        };
+        setIsDraggingJoy(true);
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        return;
+      }
+
+      // Default: drag anywhere on the 3D cabinet glass to orbit the entire claw machine!
+      simRef.current.camVelYaw = 0;
+      simRef.current.camVelPitch = 0;
+      dragCamRef.current = {
+        active: true,
+        pointerId: e.pointerId,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        lastTime: performance.now()
+      };
+      setIsDraggingCam(true);
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    },
+    [handleDrop, handleShufflePile, hitTest3DControl, toggleSideView]
+  );
+
+  const handleCanvasPointerMove = useCallback(
+    (e) => {
+      // 1. Active 3D Joystick Dragging (camera-relative steering so pulling stick moves claw in exact screen direction!)
+      const joy = dragJoyRef.current;
+      if (joy.active && joy.pointerId === e.pointerId) {
+        const dx = e.clientX - joy.originX;
+        const dy = e.clientY - joy.originY;
+        const dist = Math.hypot(dx, dy);
+        const deadZone = 7;
+        const maxPull = 34;
+
+        if (dist <= deadZone) {
+          pointerDirRef.current = { x: 0, z: 0 };
+          if (pressedKeysRef.current.size === 0) {
+            moveDirRef.current = { x: 0, z: 0 };
+          }
+        } else {
+          const pull = Math.min(1, (dist - deadZone) / (maxPull - deadZone));
+          const sx = (dx / dist) * pull;
+          const sy = (dy / dist) * pull;
+          const cosY = Math.cos(simRef.current.camYaw);
+          const sinY = Math.sin(simRef.current.camYaw);
+          // Rotate screen pull by inverse camera yaw so joystick feels 100% intuitive from any 3D angle
+          const wx = Math.max(-1, Math.min(1, sx * cosY + sy * sinY));
+          const wz = Math.max(-1, Math.min(1, -sx * sinY + sy * cosY));
+          pointerDirRef.current = { x: wx, z: wz };
+          if (simRef.current.phase === 'idle' && coinsRef.current > 0 && caughtIdsRef.current.length < DOLL_COUNT) {
+            setShowEarnPanel(false);
+            nudgeTargetRef.current = null;
+            moveDirRef.current = { x: wx, z: wz };
+            if (simRef.current.turnTimer === null && !reducedMotionRef.current) {
+              simRef.current.turnTimer = TURN_SECONDS;
+              setTurnTimeLeft(TURN_SECONDS);
+            }
+            ensureLoop();
+          }
+        }
+        return;
+      }
+
+      // 2. Active 3D Camera Orbit Dragging
+      const drag = dragCamRef.current;
+      if (drag.active && drag.pointerId === e.pointerId) {
+        const now = performance.now();
+        const dtSec = Math.max(0.008, (now - drag.lastTime) / 1000);
+        const dx = e.clientX - drag.lastX;
+        const dy = e.clientY - drag.lastY;
+        drag.lastX = e.clientX;
+        drag.lastY = e.clientY;
+        drag.lastTime = now;
+
+        const s = simRef.current;
+        const dYaw = -dx * 0.0082;
+        const dPitch = dy * 0.0052;
+        s.targetCamYaw = Math.max(-MAX_YAW, Math.min(MAX_YAW, s.targetCamYaw + dYaw));
+        s.targetCamPitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, s.targetCamPitch + dPitch));
+        s.camVelYaw = Math.max(-2.6, Math.min(2.6, (dYaw / dtSec) * 0.42));
+        s.camVelPitch = Math.max(-1.6, Math.min(1.6, (dPitch / dtSec) * 0.35));
+
+        const rotated =
+          Math.abs(s.targetCamYaw) > 0.05 || Math.abs(s.targetCamPitch - DEFAULT_PITCH) > 0.04;
+        isRotatedViewRef.current = rotated;
+        setIsRotatedView((prev) => (prev === rotated ? prev : rotated));
+        ensureLoop();
+        return;
+      }
+
+      // 3. Idle Hover Highlight over 3D Console Controls
+      const hit = hitTest3DControl(e.clientX, e.clientY);
+      if (hoverControlRef.current !== hit) {
+        hoverControlRef.current = hit;
+        setHoverControl(hit);
+        drawFrame();
+      }
+    },
+    [drawFrame, ensureLoop, hitTest3DControl, startMove]
+  );
+
+  const handleCanvasPointerEnd = useCallback(
+    (e) => {
+      const joy = dragJoyRef.current;
+      if (joy.active && joy.pointerId === e.pointerId) {
+        dragJoyRef.current = { active: false, pointerId: null, originX: 0, originY: 0 };
+        pointerDirRef.current = { x: 0, z: 0 };
+        setIsDraggingJoy(false);
+        if (pressedKeysRef.current.size === 0) {
+          moveDirRef.current = { x: 0, z: 0 };
+        }
+        e.currentTarget.releasePointerCapture?.(e.pointerId);
+        ensureLoop();
+        return;
+      }
+
+      const drag = dragCamRef.current;
+      if (!drag.active || drag.pointerId !== e.pointerId) return;
+      if (performance.now() - drag.lastTime > 90) {
+        simRef.current.camVelYaw = 0;
+        simRef.current.camVelPitch = 0;
+      }
+      dragCamRef.current = { active: false, pointerId: null, lastX: 0, lastY: 0, lastTime: 0 };
+      setIsDraggingCam(false);
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+      ensureLoop();
+    },
+    [ensureLoop, stopMove]
+  );
+
+  const handleCanvasPointerLeave = useCallback(() => {
+    if (!dragCamRef.current.active && !dragJoyRef.current.active && hoverControlRef.current !== null) {
+      hoverControlRef.current = null;
+      setHoverControl(null);
+      drawFrame();
+    }
+  }, [drawFrame]);
+
+  const handleCanvasDoubleClick = useCallback(
+    (e) => {
+      if (hitTest3DControl(e.clientX, e.clientY)) return;
+      const s = simRef.current;
+      s.camVelYaw = 0;
+      s.camVelPitch = 0;
+      s.targetCamYaw = 0;
+      s.targetCamPitch = DEFAULT_PITCH;
+      isRotatedViewRef.current = false;
+      setIsRotatedView(false);
+      ensureLoop();
+    },
+    [ensureLoop, hitTest3DControl]
+  );
 
   const handleQuestAction = (quest) => {
     setShowEarnPanel(false);
@@ -851,27 +1561,7 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
     }
   };
 
-  const handleShufflePile = () => {
-    if (simRef.current.phase !== 'idle') return;
-    onResetPile();
-    setLastCaught(null);
-    moveDirRef.current = 0;
-    pointerActiveDirRef.current = 0;
-    pressedKeysRef.current.clear();
-    nudgeTargetXRef.current = null;
-    simRef.current.turnTimer = null;
-    simRef.current.clawX = START_X;
-    simRef.current.velX = 0;
-    simRef.current.cableAngle = 0;
-    simRef.current.cableAngVel = 0;
-    simRef.current.headAngle = 0;
-    simRef.current.headAngVel = 0;
-    setTurnTimeLeft(null);
-    syncRender();
-    setStatusMessage(`Shuffled a fresh pile of ${DOLL_COUNT} dolls! Coins carry over.`);
-  };
-
-  // Global keyboard arrow controls so users can play immediately without clicking to focus first
+  // Global 4-way keyboard controls (active whenever claw machine is visible in viewport)
   useEffect(() => {
     const isTypingTarget = (target) => {
       if (!target || typeof target.tagName !== 'string') return false;
@@ -879,20 +1569,24 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
       return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
     };
 
-    const getDirectionFromKey = (key) => {
-      if (key === 'ArrowLeft' || key === 'a' || key === 'A') return -1;
-      if (key === 'ArrowRight' || key === 'd' || key === 'D') return 1;
-      return 0;
+    const getKeyVector = (key) => {
+      if (key === 'ArrowLeft' || key === 'a' || key === 'A') return { axis: 'x', val: -1 };
+      if (key === 'ArrowRight' || key === 'd' || key === 'D') return { axis: 'x', val: 1 };
+      if (key === 'ArrowUp' || key === 'w' || key === 'W') return { axis: 'z', val: -1 };
+      if (key === 'ArrowDown' || key === 's' || key === 'S') return { axis: 'z', val: 1 };
+      return null;
     };
 
-    const resolveKeyDirection = () => {
-      const keys = pressedKeysRef.current;
-      let lastDir = 0;
-      keys.forEach((k) => {
-        const d = getDirectionFromKey(k);
-        if (d !== 0) lastDir = d;
+    const resolveKeyDir = () => {
+      let x = 0;
+      let z = 0;
+      pressedKeysRef.current.forEach((k) => {
+        const vec = getKeyVector(k);
+        if (!vec) return;
+        if (vec.axis === 'x') x = vec.val;
+        if (vec.axis === 'z') z = vec.val;
       });
-      return lastDir;
+      return { x, z };
     };
 
     const isVisibleInViewport = () => {
@@ -918,26 +1612,27 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
 
       if (!isVisibleInViewport()) return;
 
-      const dir = getDirectionFromKey(e.key);
-      if (dir !== 0) {
+      if (e.key === 'v' || e.key === 'V') {
+        e.preventDefault();
+        if (!e.repeat) toggleSideView();
+        return;
+      }
+
+      const vec = getKeyVector(e.key);
+      if (vec) {
+        if (showEarnPanelRef.current) return;
         if (simRef.current.phase !== 'idle') return;
         if (coinsRef.current <= 0 || caughtIdsRef.current.length >= DOLL_COUNT) return;
         e.preventDefault();
         if (e.repeat) return;
         pressedKeysRef.current.add(e.key);
-        startMove(dir);
+        const next = resolveKeyDir();
+        startMove(next.x, next.z);
         return;
       }
 
-      if (e.key === 'ArrowDown') {
-        if (simRef.current.phase !== 'idle') return;
-        if (coinsRef.current <= 0 || caughtIdsRef.current.length >= DOLL_COUNT) return;
-        e.preventDefault();
-        if (!e.repeat) handleDrop();
-        return;
-      }
-
-      if (e.key === ' ') {
+      if (e.key === ' ' || e.key === 'Enter') {
+        if (showEarnPanelRef.current) return;
         const tag = e.target?.tagName?.toLowerCase();
         const isNativeControl = tag === 'button' || tag === 'a';
         if (!isNativeControl && simRef.current.phase === 'idle') {
@@ -946,36 +1641,29 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
             if (!e.repeat) handleDrop();
           }
         }
-        return;
-      }
-
-      if (e.key === 'Enter') {
-        const tag = e.target?.tagName?.toLowerCase();
-        if (tag !== 'button' && tag !== 'a' && simRef.current.phase === 'idle') {
-          if (coinsRef.current > 0 && caughtIdsRef.current.length < DOLL_COUNT) {
-            e.preventDefault();
-            handleDrop();
-          }
-        }
       }
     };
 
     const onKeyUp = (e) => {
-      const dir = getDirectionFromKey(e.key);
-      if (dir === 0) return;
+      const vec = getKeyVector(e.key);
+      if (!vec) return;
       pressedKeysRef.current.delete(e.key);
-      const nextDir = resolveKeyDirection();
-      if (nextDir !== 0) {
-        startMove(nextDir);
-      } else if (pointerActiveDirRef.current === 0) {
-        stopMove(dir);
+      const next = resolveKeyDir();
+      if (next.x !== 0 || next.z !== 0) {
+        startMove(next.x, next.z);
+      } else if (pointerDirRef.current.x === 0 && pointerDirRef.current.z === 0) {
+        stopMove();
       }
     };
 
     const clearInputs = () => {
       pressedKeysRef.current.clear();
-      pointerActiveDirRef.current = 0;
-      moveDirRef.current = 0;
+      pointerDirRef.current = { x: 0, z: 0 };
+      moveDirRef.current = { x: 0, z: 0 };
+      dragCamRef.current = { active: false, pointerId: null, lastX: 0, lastY: 0, lastTime: 0 };
+      dragJoyRef.current = { active: false, pointerId: null, originX: 0, originY: 0 };
+      setIsDraggingCam(false);
+      setIsDraggingJoy(false);
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -989,25 +1677,22 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
       window.removeEventListener('blur', clearInputs);
       document.removeEventListener('visibilitychange', clearInputs);
     };
-  }, [handleDrop, startMove, stopMove]);
+  }, [handleDrop, startMove, stopMove, toggleSideView]);
 
-  const isBusy = renderState.phase !== 'idle';
+  const isBusy = phaseState !== 'idle';
   const allCaught = caughtIds.length === DOLL_COUNT;
-  const outOfCoins = coins <= 0 && !allCaught && !isBusy && !renderState.slippedPrize;
+  const outOfCoins = coins <= 0 && !allCaught && !isBusy && !hasSlipped;
   const controlsDisabled = isBusy || allCaught || coins <= 0;
-  const grabbedPrize = prizes.find((p) => p.id === renderState.grabbedId);
-  const timerUrgent = turnTimeLeft !== null && turnTimeLeft <= 2;
-
+  const timerUrgent = turnTimeLeft !== null && turnTimeLeft <= 5;
   const unclaimedQuests = COIN_QUESTS.filter((q) => !completedQuestIds.includes(q.id));
   const allQuestsCompleted = unclaimedQuests.length === 0;
-  const layerOrder = { top: 5, mid: 6, floor: 7 };
 
   return (
     <div
       ref={shellRef}
       className="claw-hero-shell"
       role="region"
-      aria-label="Buah Pikiran arcade claw machine with 14 randomly generated dolls. Use Left and Right arrow keys to aim, Down arrow or Space to drop within 6 seconds, and read pages on the site to earn more coins."
+      aria-label="Buah Pikiran 3D arcade claw machine with 14 randomly generated dolls. Use Left, Right, Up, and Down arrow keys to aim in 3D, press Space to drop, press V to toggle Side View, and explore pages on the site to earn coins."
     >
       {/* Top Hero Headline */}
       <div style={{ marginBottom: '1rem' }}>
@@ -1036,10 +1721,10 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
         </p>
       </div>
 
-      {/* Interactive Arcade Claw Machine Cabinet */}
+      {/* 3D Interactive Arcade Claw Machine Cabinet */}
       <div className="claw-cabinet">
         <div className="claw-cabinet-top">
-          <span className="claw-cabinet-title">CATCH A MASCOT</span>
+          <span className="claw-cabinet-title">3D CLAW ARCADE</span>
           <div className="claw-hud-group">
             {turnTimeLeft !== null && (
               <span
@@ -1054,7 +1739,7 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
               className="claw-coin-pill claw-coin-btn claw-focus-ring"
               aria-expanded={showEarnPanel}
               onClick={() => setShowEarnPanel((prev) => !prev)}
-              title="See how to earn more coins by reading the website"
+              title="See how to earn more coins by exploring the website"
             >
               {coins} {coins === 1 ? 'Coin' : 'Coins'}{!allQuestsCompleted ? ' +' : ''}
             </button>
@@ -1064,166 +1749,26 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
           </div>
         </div>
 
-        {/* Glass Playfield Window */}
-        <div className="claw-stage claw-stage-arcade">
-          <div className="claw-rail" aria-hidden="true" />
-
-          {/* Moving Trolley + Braided Cable + Mechanical Pincer */}
-          <div
-            className="claw-trolley-anchor"
-            style={{ left: `${renderState.clawX}%` }}
-            aria-hidden="true"
-          >
-            <div className="claw-trolley">
-              <div className="claw-trolley-wheel" />
-              <div className="claw-trolley-wheel" />
-            </div>
-
-            <div
-              className="claw-pendulum"
-              style={{
-                height: `${renderState.clawY}%`,
-                transform: `rotate(${renderState.clawTilt.toFixed(2)}deg)`
-              }}
-            >
-              <div className="claw-cable" />
-
-              <div
-                className="claw-head-wrap"
-                style={{
-                  transform: `translateX(-50%) rotate(${renderState.headTilt.toFixed(2)}deg)`
-                }}
-              >
-                <svg width="74" height="58" viewBox="0 0 74 58" fill="none" style={{ overflow: 'visible' }}>
-                  <g
-                    style={{
-                      transformOrigin: '29px 14px',
-                      transform: `rotate(${renderState.clawOpen}deg)`
-                    }}
-                  >
-                    <path
-                      d="M29 14 L13 30 L22 49"
-                      stroke="#4A2511"
-                      strokeWidth="5.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d="M29 14 L13 30 L22 49"
-                      stroke="#E2E8F0"
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </g>
-
-                  <g
-                    style={{
-                      transformOrigin: '45px 14px',
-                      transform: `rotate(${-renderState.clawOpen}deg)`
-                    }}
-                  >
-                    <path
-                      d="M45 14 L61 30 L52 49"
-                      stroke="#4A2511"
-                      strokeWidth="5.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d="M45 14 L61 30 L52 49"
-                      stroke="#E2E8F0"
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </g>
-
-                  <rect x="24" y="4" width="26" height="15" rx="7" fill="#FFC700" stroke="#4A2511" strokeWidth="3" />
-                  <circle cx="37" cy="11.5" r="3" fill="#4A2511" />
-                </svg>
-
-                {grabbedPrize && renderState.phase !== 'releasing' && (
-                  <div
-                    className="claw-carried-prize"
-                    style={{
-                      transform: `translateX(-50%) rotate(${renderState.gripShaky ? '18deg' : '0deg'})`
-                    }}
-                  >
-                    <PrizeMascotArt id={grabbedPrize.artId} size={56} />
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Falling Doll Dropping into the Chute during Release */}
-          {grabbedPrize && renderState.phase === 'releasing' && (
-            <div
-              className="claw-falling-prize"
-              style={{
-                left: `${CHUTE_X}%`,
-                top: `${renderState.releaseDropY}%`
-              }}
-              aria-hidden="true"
-            >
-              <PrizeMascotArt id={grabbedPrize.artId} size={54} />
-            </div>
-          )}
-
-          {/* Slipped Doll Tumbling Back to the Mound */}
-          {renderState.slippedPrize && (
-            <div
-              className="claw-falling-prize"
-              style={{
-                left: `${renderState.slippedPrize.x}%`,
-                top: `${renderState.slippedPrize.y}%`,
-                transform: `translate(-50%, -50%) rotate(${renderState.slippedPrize.rot.toFixed(1)}deg)`
-              }}
-              aria-hidden="true"
-            >
-              <PrizeMascotArt id={renderState.slippedPrize.artId} size={56} />
-            </div>
-          )}
-
-          {/* Left Prize Drop Chute Box */}
-          <div className="claw-chute" aria-hidden="true">
-            <div className="claw-chute-lip">PRIZE</div>
-            <div className="claw-chute-slot" />
-          </div>
-
-          {/* Randomly Generated 3-Layer Mound of 14 Dolls */}
-          {prizes.map((prize) => {
-            const isCaught = caughtIds.includes(prize.id);
-            const isGrabbed = renderState.grabbedId === prize.id;
-            const isSlipping = renderState.slippedPrize?.id === prize.id;
-            if (isCaught || isGrabbed || isSlipping) return null;
-
-            return (
-              <div
-                key={prize.id}
-                className={`claw-floor-prize claw-layer-${prize.layer}`}
-                style={{
-                  left: `${prize.x}%`,
-                  bottom: `${prize.bottomPx}px`,
-                  zIndex: layerOrder[prize.layer],
-                  transform: `translateX(-50%) rotate(${prize.tilt}deg)`
-                }}
-                aria-hidden="true"
-              >
-                <PrizeMascotArt
-                  id={prize.artId}
-                  size={prize.layer === 'top' ? 54 : prize.layer === 'mid' ? 56 : 60}
-                />
-                {prize.layer === 'floor' && <div className="claw-prize-shadow" />}
-              </div>
-            );
-          })}
+        {/* True 3D Perspective Canvas Viewport */}
+        <div ref={stageRef} className="claw-stage claw-stage-3d">
+          <canvas
+            ref={canvasRef}
+            className={`claw-3d-canvas ${isDraggingCam || isDraggingJoy ? 'is-dragging' : ''} ${
+              hoverControl && hoverControl !== 'joystick' ? 'is-pointing' : ''
+            }`}
+            onPointerDown={handleCanvasPointerDown}
+            onPointerMove={handleCanvasPointerMove}
+            onPointerUp={handleCanvasPointerEnd}
+            onPointerCancel={handleCanvasPointerEnd}
+            onPointerLeave={handleCanvasPointerLeave}
+            onDoubleClick={handleCanvasDoubleClick}
+            aria-label="Interactive 3D claw machine with projecting arcade console. Drag the 3D coral joystick or use arrow keys to steer, click the 3D yellow DROP button or press Space to drop, click 3D VIEW or MIX buttons, click the 3D coin slot to earn coins, or drag the glass cabinet to rotate the 3D view."
+          />
 
           {/* Victory Empty-Cabinet Overlay */}
           {allCaught && !isBusy && (
             <div className="claw-overlay-box">
-              <p className="claw-overlay-heading">All {DOLL_COUNT} dolls caught!</p>
+              <p className="claw-overlay-heading">All {DOLL_COUNT} 3D dolls caught!</p>
               <button
                 type="button"
                 onClick={handleShufflePile}
@@ -1319,96 +1864,36 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
               )}
             </div>
           )}
-
-          {/* Cabinet Floor Base */}
-          <div className="claw-floor" aria-hidden="true" />
         </div>
 
-        {/* Arcade Control Deck */}
-        <div className="claw-control-deck">
-          <div className="claw-controls-row">
-            <button
-              type="button"
-              className="claw-steer-btn claw-focus-ring"
-              disabled={controlsDisabled}
-              onPointerDown={() => {
-                pointerActiveDirRef.current = -1;
-                startMove(-1);
-              }}
-              onPointerUp={() => {
-                pointerActiveDirRef.current = 0;
-                stopMove(-1);
-              }}
-              onPointerLeave={() => {
-                if (pointerActiveDirRef.current === -1) {
-                  pointerActiveDirRef.current = 0;
-                  stopMove(-1);
-                }
-              }}
-              onPointerCancel={() => {
-                if (pointerActiveDirRef.current === -1) {
-                  pointerActiveDirRef.current = 0;
-                  stopMove(-1);
-                }
-              }}
-              onClick={(e) => handleSteerKeyClick(-1, e)}
-              aria-label="Move claw left"
-            >
-              <ArrowIcon direction="left" size={20} strokeWidth={3.4} />
-            </button>
-
-            <button
-              type="button"
-              className="claw-drop-btn claw-focus-ring"
-              disabled={controlsDisabled}
-              onClick={handleDrop}
-            >
-              {isBusy ? 'Grabbing...' : 'Drop Claw'}
-            </button>
-
-            <button
-              type="button"
-              className="claw-steer-btn claw-focus-ring"
-              disabled={controlsDisabled}
-              onPointerDown={() => {
-                pointerActiveDirRef.current = 1;
-                startMove(1);
-              }}
-              onPointerUp={() => {
-                pointerActiveDirRef.current = 0;
-                stopMove(1);
-              }}
-              onPointerLeave={() => {
-                if (pointerActiveDirRef.current === 1) {
-                  pointerActiveDirRef.current = 0;
-                  stopMove(1);
-                }
-              }}
-              onPointerCancel={() => {
-                if (pointerActiveDirRef.current === 1) {
-                  pointerActiveDirRef.current = 0;
-                  stopMove(1);
-                }
-              }}
-              onClick={(e) => handleSteerKeyClick(1, e)}
-              aria-label="Move claw right"
-            >
-              <ArrowIcon direction="right" size={20} strokeWidth={3.4} />
-            </button>
-
-            <button
-              type="button"
-              className="claw-reset-btn claw-focus-ring"
-              disabled={isBusy}
-              onClick={handleShufflePile}
-            >
-              Shuffle Pile
-            </button>
-          </div>
-
+        {/* Slim Arcade Status Ticker + Keyboard-Accessible Screen-Reader Controls (3D controls live directly on the machine console!) */}
+        <div className="claw-status-bar">
           <p className="claw-status-text" role="status" aria-live="polite">
             {statusMessage}
           </p>
+          <div className="sr-only" role="group" aria-label="Keyboard fallback controls for 3D claw machine">
+            <button type="button" disabled={controlsDisabled} onClick={(e) => handleSteerKeyClick(0, -1, e)}>
+              Move Claw Back
+            </button>
+            <button type="button" disabled={controlsDisabled} onClick={(e) => handleSteerKeyClick(-1, 0, e)}>
+              Move Claw Left
+            </button>
+            <button type="button" disabled={controlsDisabled} onClick={(e) => handleSteerKeyClick(0, 1, e)}>
+              Move Claw Forward
+            </button>
+            <button type="button" disabled={controlsDisabled} onClick={(e) => handleSteerKeyClick(1, 0, e)}>
+              Move Claw Right
+            </button>
+            <button type="button" disabled={controlsDisabled} onClick={handleDrop}>
+              Drop Claw
+            </button>
+            <button type="button" aria-pressed={isRotatedView} onClick={toggleSideView}>
+              {isRotatedView ? 'Reset View' : 'Side View'}
+            </button>
+            <button type="button" disabled={isBusy} onClick={handleShufflePile}>
+              Shuffle Pile
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1417,7 +1902,7 @@ export default function HeroClawMachine({ onNavigate, clawState }) {
         <div className="claw-prize-card">
           <div className="claw-prize-card-left">
             <div className="claw-prize-badge-icon">
-              <PrizeMascotArt id={lastCaught.artId} size={46} />
+              <PrizeBadgeArt id={lastCaught.artId} size={44} />
             </div>
             <div style={{ textAlign: 'left' }}>
               <div className="claw-prize-card-label">Caught from the chute</div>

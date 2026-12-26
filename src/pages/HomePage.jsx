@@ -49,28 +49,58 @@ export default function HomePage({ onNavigate, clawState, onEarnScrollQuest }) {
   // 2. "I need" selection state
   const [selectedPill, setSelectedPill] = useState('SEO');
 
-  // 3. Testimonial Flip Book entries
+  // 3. Testimonial Flip Book entries (Dual-Page Textbook Spreads: Left Quote + Right Partnership Brief)
   const testimonials = [
     {
       lead: '“Buah Pikiran is one of our partners that opens new perspectives and insights on digital strategies.',
       body: 'We appriciate its responsiveness for every tasks and discussions in building PLN’s digital presence.',
       signoff: 'Cheers!',
       author: 'Joshia Pardede',
-      role: 'Coorporate Social & Digital\nMedia Officer PT PLN (Persero)'
+      role: 'Coorporate Social & Digital\nMedia Officer PT PLN (Persero)',
+      partner: 'PT PLN (Persero)',
+      sector: 'Energy & Public Utility',
+      briefSummary:
+        'Ongoing digital communication and social presence built for nationwide public engagement.',
+      scopes: ['Digital Strategy', 'Social Media', 'Editorial Content'],
+      highlights: [
+        'Responsive day-to-day digital communication and campaign coordination',
+        'Fresh strategic perspectives tailored for public-sector audiences',
+        'Consistent voice across national social and digital touchpoints'
+      ]
     },
     {
       lead: '“Working with Buah Pikiran transformed our digital launch velocity and search visibility across Indonesia.',
       body: 'Their team brings structured creativity and fast execution to every campaign milestone we set together.',
       signoff: 'Thank you!',
       author: 'Nadya Kusuma',
-      role: 'Head of Brand & Digital\nNational FMCG Category Leader'
+      role: 'Head of Brand & Digital\nNational FMCG Category Leader',
+      partner: 'National FMCG Leader',
+      sector: 'Fast-Moving Consumer Goods',
+      briefSummary:
+        'Structured creative production and organic search foundations supporting nationwide launches.',
+      scopes: ['360° Campaign', 'SEO & Search', 'Brand Storytelling'],
+      highlights: [
+        'Fast-turnaround launch campaigns aligned to key retail milestones',
+        'Search visibility roadmap across high-intent consumer categories',
+        'Cohesive brand storytelling from awareness through consideration'
+      ]
     },
     {
       lead: '“From SEO strategy to high-impact KOL storytelling, Buah Pikiran consistently delivers measurable growth.',
       body: 'They operate like an extension of our in-house growth team with sharp market intuition and speed.',
       signoff: 'Warm regards!',
       author: 'Reza Mahendra',
-      role: 'VP of Marketing & Growth\nRegional Consumer Tech Brand'
+      role: 'VP of Marketing & Growth\nRegional Consumer Tech Brand',
+      partner: 'Regional Consumer Tech',
+      sector: 'Consumer Technology',
+      briefSummary:
+        'Embedded growth collaboration combining search optimization with creator-led product education.',
+      scopes: ['SEO Strategy', 'KOL Storytelling', 'Growth Campaigns'],
+      highlights: [
+        'Creator partnerships grounded in clear product storytelling',
+        'Technical and editorial SEO foundations across regional markets',
+        'Agile execution working seamlessly alongside the internal team'
+      ]
     }
   ];
 
@@ -283,7 +313,7 @@ export default function HomePage({ onNavigate, clawState, onEarnScrollQuest }) {
               </h2>
             </div>
 
-            {/* Realistic 3D Flip Book Component */}
+            {/* Realistic 3D Textbook Flip Book Component */}
             <TestimonialFlipBook testimonials={testimonials} />
           </div>
         </div>

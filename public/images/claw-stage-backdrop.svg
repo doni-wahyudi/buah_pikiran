@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" fill="none">
+  <defs>
+    <!-- Overhead warm studio arcade spotlight gradient -->
+    <radialGradient id="stageGlow" cx="50%" cy="8%" r="78%" fx="50%" fy="4%">
+      <stop offset="0%" stop-color="#FFFDF8" />
+      <stop offset="32%" stop-color="#FFF7F2" />
+      <stop offset="68%" stop-color="#FDE9EE" />
+      <stop offset="100%" stop-color="#F9D5DF" />
+    </radialGradient>
+
+    <!-- Soft ambient side blush glow -->
+    <radialGradient id="sideBlush" cx="50%" cy="92%" r="70%">
+      <stop offset="0%" stop-color="#FAD4DC" stop-opacity="0.7" />
+      <stop offset="100%" stop-color="#FAD4DC" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Fluffy cloud warm ivory-to-blush shading -->
+    <linearGradient id="cloudFront" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFDF9" />
+      <stop offset="62%" stop-color="#FFF4EC" />
+      <stop offset="100%" stop-color="#FDE2E6" />
+    </linearGradient>
+
+    <linearGradient id="cloudBack" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFF5F7" />
+      <stop offset="100%" stop-color="#F9D6DF" />
+    </linearGradient>
+
+    <!-- Satin swirling pastel ribbons -->
+    <linearGradient id="ribbonCoral" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFB7C5" />
+      <stop offset="48%" stop-color="#FF8FA3" />
+      <stop offset="100%" stop-color="#FAD0DA" />
+    </linearGradient>
+
+    <linearGradient id="ribbonYellow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFF5B8" />
+      <stop offset="50%" stop-color="#FFE066" />
+      <stop offset="100%" stop-color="#FDE68A" />
+    </linearGradient>
+
+    <linearGradient id="ribbonBlush" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFE4EC" />
+      <stop offset="100%" stop-color="#F8BFC7" />
+    </linearGradient>
+  </defs>
+
+  <!-- Base backlit sky -->
+  <rect width="1280" height="720" fill="url(#stageGlow)" />
+  <rect width="1280" height="720" fill="url(#sideBlush)" />
+
+  <!-- Subtle soft spotlight beams from upper arcade lamps -->
+  <polygon points="340,0 540,0 620,720 180,720" fill="#FFFFFF" opacity="0.16" />
+  <polygon points="740,0 940,0 1100,720 660,720" fill="#FFFFFF" opacity="0.16" />
+
+  <!-- Left swirling pastel satin ribbons framing the stage -->
+  <path
+    d="M250,-20 C240,145 45,155 25,295 C5,435 190,485 235,610"
+    stroke="url(#ribbonCoral)"
+    stroke-width="34"
+    stroke-linecap="round"
+    fill="none"
+    opacity="0.88"
+  />
+  <path
+    d="M292,-16 C272,165 82,175 62,315 C42,445 198,480 218,625"
+    stroke="url(#ribbonYellow)"
+    stroke-width="22"
+    stroke-linecap="round"
+    fill="none"
+    opacity="0.9"
+  />
+  <path
+    d="M340,-10 C315,180 115,210 95,338 C78,448 215,495 272,625"
+    stroke="url(#ribbonBlush)"
+    stroke-width="10"
+    stroke-linecap="round"
+    fill="none"
+    opacity="0.82"
+  />
+
+  <!-- Right swirling pastel satin ribbons framing the stage -->
+  <path
+    d="M1030,-20 C1040,145 1235,155 1255,295 C1275,435 1090,485 1045,610"
+    stroke="url(#ribbonCoral)"
+    stroke-width="34"
+    stroke-linecap="round"
+    fill="none"
+    opacity="0.88"
+  />
+  <path
+    d="M988,-16 C1008,165 1198,175 1218,315 C1238,445 1082,480 1062,625"
+    stroke="url(#ribbonYellow)"
+    stroke-width="22"
+    stroke-linecap="round"
+    fill="none"
+    opacity="0.9"
+  />
+  <path
+    d="M940,-10 C965,180 1165,210 1185,338 C1202,448 1065,495 1008,625"
+    stroke="url(#ribbonBlush)"
+    stroke-width="10"
+    stroke-linecap="round"
+    fill="none"
+    opacity="0.82"
+  />
+
+  <!-- Delicate pastel four-point sparkles & bokeh dots -->
+  <g fill="#FFFDF5" opacity="0.92">
+    <path d="M105,68 Q108,82 122,85 Q108,88 105,102 Q102,88 88,85 Q102,82 105,68 Z" />
+    <path d="M142,340 Q145,356 161,359 Q145,362 142,378 Q139,362 123,359 Q139,356 142,340 Z" />
+    <path d="M342,462 Q344,472 354,474 Q344,476 342,486 Q340,476 330,474 Q340,472 342,462 Z" />
+    <path d="M1170,206 Q1174,224 1192,228 Q1174,232 1170,250 Q1166,232 1148,228 Q1166,224 1170,206 Z" />
+    <path d="M1202,82 Q1204,92 1214,94 Q1204,96 1202,106 Q1200,96 1190,94 Q1200,92 1202,82 Z" />
+  </g>
+  <g fill="#FFF9E6" opacity="0.85">
+    <circle cx="164" cy="186" r="4.5" />
+    <circle cx="110" cy="242" r="3" />
+    <circle cx="290" cy="210" r="3.5" />
+    <circle cx="990" cy="185" r="3.5" />
+    <circle cx="1125" cy="312" r="4.5" />
+    <circle cx="1204" cy="272" r="3.5" />
+    <circle cx="1012" cy="430" r="4" />
+  </g>
+
+  <!-- Back layer dreamy blush clouds -->
+  <g fill="url(#cloudBack)" opacity="0.92">
+    <circle cx="140" cy="600" r="115" />
+    <circle cx="295" cy="615" r="105" />
+    <circle cx="425" cy="635" r="98" />
+    <circle cx="570" cy="655" r="90" />
+    <circle cx="715" cy="655" r="92" />
+    <circle cx="860" cy="630" r="102" />
+    <circle cx="1005" cy="610" r="108" />
+    <circle cx="1150" cy="595" r="120" />
+    <rect x="0" y="615" width="1280" height="115" />
+  </g>
+
+  <!-- Foreground warm ivory-cream fluffy clouds -->
+  <g fill="url(#cloudFront)">
+    <circle cx="65" cy="620" r="125" />
+    <circle cx="195" cy="655" r="118" />
+    <circle cx="330" cy="680" r="110" />
+    <circle cx="485" cy="700" r="108" />
+    <circle cx="640" cy="705" r="112" />
+    <circle cx="795" cy="695" r="108" />
+    <circle cx="950" cy="675" r="115" />
+    <circle cx="1095" cy="645" r="122" />
+    <circle cx="1225" cy="610" r="130" />
+    <rect x="0" y="665" width="1280" height="60" />
+  </g>
+</svg>
